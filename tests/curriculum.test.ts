@@ -4,10 +4,12 @@ import { courses, findLesson } from '../src/data.ts';
 import {
   instrumentLines,
   instrumentStageSize,
+  isGradedInstrument,
   lessonPlace,
   nextStep,
   plannedSize,
   publishedLessons,
+  skillProgress,
   STAGES,
   stageStatus,
   stageTestIndex,
@@ -140,8 +142,23 @@ test('stages unlock by test, placement or finished instrument lessons', () => {
     stage: 5,
     lesson: 'piano-l5-01',
   });
-  // Placement never marks lessons as completed.
-  assert.deepEqual(placed.completed, []);
+  // Skipping ahead via the catalog does not mark a locked instrument stage as passed.
+  const skippedToL2 = finish(freshProgress(), publishedLessons('piano', 2));
+  assert.equal(stageStatus(skippedToL2, 'piano', 2), 'locked');
+
+  // Graded instrument recognition and capability-axis progress cover all nine lines.
+  assert.equal(isGradedInstrument('piano'), true);
+  assert.equal(isGradedInstrument('ukulele'), true);
+  assert.equal(isGradedInstrument('guqin'), false);
+  const withoutInstrument = skillProgress(freshProgress());
+  const withPiano = skillProgress({ ...finish(freshProgress(), ['piano-1', 'rh0-01']), instrument: 'piano' });
+  assert.equal(withoutInstrument.length, 7);
+  assert.equal(withPiano.find(item => item.skill === 'rh')?.done, 1);
+  assert.equal(withPiano.find(item => item.skill === 'pf')?.done, 1);
+  assert.equal(
+    withPiano.find(item => item.skill === 'pf')!.total,
+    withoutInstrument.find(item => item.skill === 'pf')!.total + 85,
+  );
 });
 
 test('instrument L5 requires both L4 prerequisites and the final performance lesson', () => {

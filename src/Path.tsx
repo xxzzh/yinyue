@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { use, useState } from 'react';
 import {
   ArrowRight,
   Check,
@@ -11,7 +11,7 @@ import {
   Route,
   Trophy,
 } from 'lucide-react';
-import { findLesson } from './course-index';
+import { findLesson, loadLessonIntros } from './course-index';
 import { Dialog } from './Dialog';
 import { useLearning, useStudyClock } from './learning';
 import { passStageTest, portfolioItemIds, recordPlacement } from './progress';
@@ -143,6 +143,7 @@ export function PathPage({ go, route }: { go: Go; route: string }) {
 
 function StageCard({ line, stage, current, go }: { line: LineId; stage: Stage; current: boolean; go: Go }) {
   const { progress } = useLearning();
+  const { lessonIntros } = use(loadLessonIntros());
   const info = stages[stage];
   const status = stageStatus(progress, line, stage);
   const published = publishedLessons(line, stage);
@@ -213,7 +214,7 @@ function StageCard({ line, stage, current, go }: { line: LineId; stage: Stage; c
                     </span>
                     <span className="lesson-title">
                       <strong>{lesson.title}</strong>
-                      <small>{lesson.intro}</small>
+                      <small>{lessonIntros[lesson.id] ?? ''}</small>
                     </span>
                     {status === 'locked' ? <Lock size={16} /> : <ChevronRight size={18} />}
                   </button>

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useCatalogPage } from './useCatalogPage';
 import { ArrowRight, BookOpen, Check, ChevronRight, Compass, Search } from 'lucide-react';
 import { courses, findCourse } from './course-index';
+import { isGradedInstrument } from './curriculum';
 import type { Lesson } from './data';
 import { filterTraditional, traditionalAreas, traditionalCatalog, traditionalFamilies } from './traditional-catalog';
 import { InstrumentImage } from './InstrumentImage';
@@ -214,7 +215,8 @@ export function TraditionalPage({
                 <TimbrePreview track={item.id} />
                 <div className="heritage-card-foot">
                   <span>
-                    {course.lessons.length} 课 · {course.level ? '认识与启蒙' : '演奏入门'}
+                    {course.lessons.length} 课 ·{' '}
+                    {isGradedInstrument(course.id) ? 'L0–L5 分级' : course.level ? '认识与启蒙' : '演奏入门'}
                   </span>
                   <span>
                     {completed ? (

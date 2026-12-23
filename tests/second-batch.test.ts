@@ -81,3 +81,32 @@ test('second-batch examples resolve to complete bars and playable notes or drum 
   assert.throws(() => parseDrumScore('X / K'));
   assert.throws(() => parseDrumScore('HH / K'));
 });
+
+test('second-batch lessons have multi-question checks with diverse, context-specific distractors', () => {
+  for (const line of secondBatchLines) {
+    const course = findCourse(line)!;
+    const generated = course.lessons.filter(item => /-l[0-5]-/u.test(item.id));
+    const optionFreq = new Map<string, number>();
+    let totalQuestions = 0;
+    for (const lesson of generated) {
+      const questions = [lesson.quiz, ...(lesson.more ?? [])];
+      const isFinale = lesson.activity?.required === true;
+      assert.ok(questions.length >= (isFinale ? 3 : 2), `${lesson.id}: ${questions.length} questions`);
+      for (const item of questions) {
+        totalQuestions++;
+        assert.equal(item.options.length, 4, lesson.id);
+        assert.equal(new Set(item.options).size, 4, lesson.id);
+        assert.ok(item.answer >= 0 && item.answer < 4, lesson.id);
+        assert.ok(item.explanation.length > 10, lesson.id);
+        item.options.forEach((opt, i) => {
+          if (i !== item.answer) optionFreq.set(opt, (optionFreq.get(opt) ?? 0) + 1);
+        });
+      }
+    }
+    const maxRepeated = Math.max(...optionFreq.values());
+    assert.ok(
+      maxRepeated < totalQuestions * 0.25,
+      `${line}: single distractor repeated ${maxRepeated}/${totalQuestions} times`,
+    );
+  }
+});

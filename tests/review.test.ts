@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { publishedLessons, reviewSchedule } from '../src/curriculum.ts';
+import { lines, publishedLessons, reviewSchedule, STAGES } from '../src/curriculum.ts';
 import { findLesson } from '../src/data.ts';
 import { placeAnswer } from '../src/lesson-kit.ts';
 import { freshProgress, mergeProgress, validateProgress } from '../src/progress.ts';
@@ -43,27 +43,32 @@ test('a failed review returns to a one-day interval and old questions can be dis
   assert.deepEqual(pendingReviews(queue), []);
 });
 
-test('review identities survive option rotation and are unique across the pilot quiz set', () => {
-  const ids = ([0, 1, 2] as const).flatMap(stage =>
-    publishedLessons('core', stage).flatMap(lessonId => {
-      const lesson = findLesson(lessonId)!;
-      return [lesson.quiz, ...(lesson.more ?? [])].map(item => {
-        const original = reviewQuestionId(lessonId, item);
-        assert.equal(reviewQuestionId(lessonId, placeAnswer(item, item.answer + 1)), original);
-        return original;
-      });
-    }),
+test('review identities survive option rotation and are unique across all graded courses', () => {
+  const ids = lines.flatMap(line =>
+    STAGES.flatMap(stage =>
+      publishedLessons(line.id, stage).flatMap(lessonId => {
+        const lesson = findLesson(lessonId)!;
+        return [lesson.quiz, ...(lesson.more ?? [])].map(item => {
+          const original = reviewQuestionId(lessonId, item);
+          assert.equal(reviewQuestionId(lessonId, placeAnswer(item, item.answer + 1)), original);
+          return original;
+        });
+      }),
+    ),
   );
   assert.equal(ids.length, new Set(ids).size);
 
-  const outside = reviewQuestionId('rh3-01', findLesson('rh3-01')!.quiz);
-  const review = recordMistake(
-    recordMistake({}, id, '2026-12-29', at('2026-12-29')),
-    outside,
-    '2026-12-29',
-    at('2026-12-29'),
+  const upper = reviewQuestionId('rh3-01', findLesson('rh3-01')!.quiz);
+  const instrument = reviewQuestionId('piano-l2-01', findLesson('piano-l2-01')!.quiz);
+  const encyclopedia = reviewQuestionId('guqin-1', findLesson('guqin-1')!.quiz);
+  let review = recordMistake({}, id, '2026-12-29', at('2026-12-29'));
+  review = recordMistake(review, upper, '2026-12-29', at('2026-12-29'));
+  review = recordMistake(review, instrument, '2026-12-29', at('2026-12-29'));
+  review = recordMistake(review, encyclopedia, '2026-12-29', at('2026-12-29'));
+  assert.deepEqual(
+    reviewSchedule({ ...freshProgress(), review }).map(entry => entry.id),
+    [id, upper, instrument].sort(),
   );
-  assert.deepEqual(reviewSchedule({ ...freshProgress(), review }), [{ id, due: '2026-12-30' }]);
 });
 
 test('backups preserve newer scheduling, including finished entries', () => {

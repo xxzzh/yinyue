@@ -8,7 +8,7 @@ import { InstrumentImage } from './InstrumentImage';
 import { CourseArt } from './Art';
 import { CatalogPager } from './CatalogPager';
 import { useLearning } from './learning';
-import { isSecondBatchLine } from './second-batch-order';
+import { isGradedInstrument } from './curriculum';
 
 export const worldDirectory = courses.filter(course => !course.traditional && course.family !== 'foundation');
 export function filterWorldDirectory(query = '', family = 'all', area = '全部地域') {
@@ -188,7 +188,7 @@ export function WorldPage({
                 <div className="heritage-card-foot">
                   <span>
                     {course.lessons.length} 课 ·{' '}
-                    {isSecondBatchLine(course.id) ? 'L0–L5 分级' : course.level ? '认识与启蒙' : '演奏入门'}
+                    {isGradedInstrument(course.id) ? 'L0–L5 分级' : course.level ? '认识与启蒙' : '演奏入门'}
                   </span>
                   <span>
                     {completed ? (

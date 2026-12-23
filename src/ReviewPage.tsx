@@ -35,7 +35,7 @@ export function ReviewPage({ go }: { go: (path: string) => void }) {
       <div className="page-intro">
         <div>
           <h1>错题复习</h1>
-          <p>主线 L0–L2 的课内错题会在第二天进入复习，答对后逐步拉长间隔。</p>
+          <p>音乐素养主线与九条分级乐器线的课内错题会在第二天进入复习，答对后逐步拉长间隔。</p>
         </div>
       </div>
       <section className="section-block review-session">
@@ -56,7 +56,7 @@ export function ReviewPage({ go }: { go: (path: string) => void }) {
           <>
             <h2>今天没有到期错题</h2>
             <p className="muted">
-              {schedule[0] ? `下次复习日期为 ${schedule[0].due}。` : '做主线 L0–L2 的课内题时，答错的题会自动加入。'}
+              {schedule[0] ? `下次复习日期为 ${schedule[0].due}。` : '做分级课程的课内题时，答错的题会自动加入。'}
             </p>
             <button className="button outline" onClick={() => go('/overview')}>
               返回学习概览

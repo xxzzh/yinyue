@@ -170,6 +170,7 @@ export async function playEvents(
     clearInterval(timer);
     pending.forEach(clearTimeout);
     e.piano.releaseAll();
+    e.wind.releaseAll();
     options.onStep?.(-1);
   };
 }

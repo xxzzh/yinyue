@@ -104,6 +104,15 @@ export function loadLesson(id: string): Promise<Lesson> {
   }
   return pending;
 }
+let intros: Promise<typeof import('./lesson-intros.ts')> | undefined;
+/** Short intros of every lesson (loaded on demand by course lists and the learning path). */
+export function loadLessonIntros() {
+  intros ??= import('./lesson-intros.ts').catch(error => {
+    intros = undefined;
+    throw error;
+  });
+  return intros;
+}
 let sources: Promise<typeof import('./course-sources.ts')> | undefined;
 /** Reading links of every course (a small generated module). */
 export function loadSources() {

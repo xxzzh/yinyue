@@ -27,6 +27,7 @@ jobs:
           python-version: '3.13'
       - run: npm ci
       - run: npm run lint
+      - run: npm run format:check
       - run: npm test
       - run: npm run test:server
       - run: npm run build

@@ -669,7 +669,12 @@ export function SightReading({ options, choose = false }: { options?: SightOptio
             </button>
           </div>
         </div>
-        <ScorePreview xml={jianpuToMusicXml(score)} label="视奏练习（五线谱）" fallback="请点“显示简谱”。" />
+        <ScorePreview
+          key={source}
+          xml={jianpuToMusicXml(score)}
+          label="视奏练习（五线谱）"
+          fallback="请点“显示简谱”。"
+        />
         {reveal && <JianpuLine score={score} active={active} />}
       </div>
       <p className="muted fineprint">旋律由程序随机生成，以级进为主；点“下一条”计为一次练习。</p>
@@ -769,28 +774,43 @@ export function PitchWidget({ task }: { task: PitchTask }) {
   const tolerance = task.tolerance ?? 25;
   const hold = task.hold ?? 1;
   const [running, setRunning] = useState(false);
+  const [requesting, setRequesting] = useState(false);
   const [reading, setReading] = useState<NoteReading | null>(null);
   const [index, setIndex] = useState(0);
   const [held, setHeld] = useState(0);
   const [status, setStatus] = useState('');
   const session = useRef<(() => void) | null>(null);
+  const mounted = useRef(true);
   const targetProgress = useRef({ index: 0, held: 0 });
   useStudyClock(running);
-  useEffect(() => () => session.current?.(), []);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      session.current?.();
+      session.current = null;
+    };
+  }, []);
   function resetTargets() {
     targetProgress.current = { index: 0, held: 0 };
     setIndex(0);
     setHeld(0);
   }
   async function start() {
+    if (requesting || session.current) return;
     if (!navigator.mediaDevices?.getUserMedia) {
       setStatus('当前浏览器不支持麦克风。');
       return;
     }
+    setRequesting(true);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
       });
+      if (!mounted.current) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
       const context = new AudioContext();
       const analyser = context.createAnalyser();
       analyser.fftSize = 2048;
@@ -843,7 +863,9 @@ export function PitchWidget({ task }: { task: PitchTask }) {
       setStatus('');
       setRunning(true);
     } catch {
-      setStatus('没有获得麦克风权限。可以在浏览器地址栏左侧的权限设置里允许麦克风后再试。');
+      if (mounted.current) setStatus('没有获得麦克风权限。可以在浏览器地址栏左侧的权限设置里允许麦克风后再试。');
+    } finally {
+      if (mounted.current) setRequesting(false);
     }
   }
   function stop() {
@@ -883,9 +905,13 @@ export function PitchWidget({ task }: { task: PitchTask }) {
               再来一遍
             </button>
           )}
-          <button className="button primary small" onClick={() => (running ? stop() : void start())}>
+          <button
+            className="button primary small"
+            disabled={requesting}
+            onClick={() => (running ? stop() : void start())}
+          >
             {running ? <MicOff size={14} /> : <Mic size={14} />}
-            {running ? '停止' : '开始听'}
+            {requesting ? '正在开启…' : running ? '停止' : '开始听'}
           </button>
         </div>
       </div>
@@ -932,39 +958,72 @@ export function PitchWidget({ task }: { task: PitchTask }) {
   );
 }
 
+function RecordedAudio({ src, volume, label }: { src: string; volume: number; label: string }) {
+  const ref = useRef<HTMLAudioElement>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.volume = volume;
+  }, [volume, src]);
+  return (
+    <audio
+      ref={ref}
+      controls
+      aria-label={label}
+      src={src}
+      onPlay={event => {
+        const playing = event.currentTarget;
+        playing.volume = volume;
+        document.querySelectorAll('audio').forEach(other => {
+          if (other !== playing) other.pause();
+        });
+      }}
+    />
+  );
+}
+
 /** Records takes in the page for immediate playback; nothing is uploaded or kept after leaving. */
 export function RecordWidget({ task }: { task: RecordTask }) {
-  const { exercise } = useLearning();
+  const { progress, exercise } = useLearning();
   const player = usePlayer();
   const limit = task.seconds ?? 60;
   const [takes, setTakes] = useState<{ url: string; seconds: number }[]>([]);
   const [recording, setRecording] = useState(false);
+  const [requesting, setRequesting] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [status, setStatus] = useState('');
   const stopRef = useRef<(() => void) | null>(null);
+  const mounted = useRef(true);
   const urls = useRef<string[]>([]);
   useStudyClock(recording);
   useEffect(() => {
+    mounted.current = true;
     const list = urls.current;
     return () => {
+      mounted.current = false;
       stopRef.current?.();
       list.forEach(url => URL.revokeObjectURL(url));
     };
   }, []);
   async function start() {
+    if (requesting || stopRef.current) return;
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       setStatus('当前浏览器不支持录音，可以用手机自带的录音功能代替。');
       return;
     }
+    setRequesting(true);
     try {
       player.halt();
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!mounted.current) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
       const recorder = new MediaRecorder(stream);
       const chunks: Blob[] = [];
       const began = performance.now();
       recorder.ondataavailable = event => chunks.push(event.data);
       recorder.onstop = () => {
         stream.getTracks().forEach(track => track.stop());
+        if (!mounted.current) return;
         const url = URL.createObjectURL(new Blob(chunks, { type: recorder.mimeType }));
         urls.current.push(url);
         const seconds = Math.round((performance.now() - began) / 1000);
@@ -983,13 +1042,15 @@ export function RecordWidget({ task }: { task: RecordTask }) {
         clearInterval(timer);
         if (recorder.state !== 'inactive') recorder.stop();
         stopRef.current = null;
-        setRecording(false);
+        if (mounted.current) setRecording(false);
       };
       setElapsed(0);
       setStatus('');
       setRecording(true);
     } catch {
-      setStatus('没有获得麦克风权限。可以在浏览器地址栏左侧的权限设置里允许麦克风后再试。');
+      if (mounted.current) setStatus('没有获得麦克风权限。可以在浏览器地址栏左侧的权限设置里允许麦克风后再试。');
+    } finally {
+      if (mounted.current) setRequesting(false);
     }
   }
   return (
@@ -1018,10 +1079,11 @@ export function RecordWidget({ task }: { task: RecordTask }) {
           )}
           <button
             className={`button small ${recording ? 'recording' : 'primary'}`}
+            disabled={requesting}
             onClick={() => (recording ? stopRef.current?.() : void start())}
           >
             {recording ? <Square size={14} /> : <Circle size={14} />}
-            {recording ? `停止（${Math.floor(elapsed)} / ${limit} 秒）` : '开始录音'}
+            {requesting ? '正在开启…' : recording ? `停止（${Math.floor(elapsed)} / ${limit} 秒）` : '开始录音'}
           </button>
         </div>
       </div>
@@ -1032,12 +1094,13 @@ export function RecordWidget({ task }: { task: RecordTask }) {
               <span>
                 第 {i + 1} 遍 · {take.seconds} 秒
               </span>
-              <audio controls src={take.url} />
+              <RecordedAudio src={take.url} volume={progress.volume} label={`第 ${i + 1} 遍录音回放`} />
               <button
                 className="icon-button"
                 aria-label={`删除第 ${i + 1} 遍录音`}
                 onClick={() => {
                   URL.revokeObjectURL(take.url);
+                  urls.current = urls.current.filter(item => item !== take.url);
                   setTakes(list => list.filter(item => item.url !== take.url));
                 }}
               >
@@ -1433,7 +1496,10 @@ export function CircleOfFifthsWidget() {
               tabIndex={0}
               aria-label={`${prettyAccidentals(item.major)} 大调`}
               onKeyDown={event => {
-                if (event.key === 'Enter' || event.key === ' ') setSelected(i);
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  setSelected(i);
+                }
               }}
             >
               <circle cx={x} cy={y} r={21} />

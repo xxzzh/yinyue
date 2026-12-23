@@ -12,6 +12,7 @@ import {
   lessonChunk,
   lessonCourse,
   loadLesson,
+  loadLessonIntros,
   loadSources,
 } from '../src/course-index.ts';
 import { allLessons as fullLessons } from '../src/data.ts';
@@ -25,9 +26,9 @@ test('the generated lesson index matches the lesson content', () => {
   assert.equal(allLessons.length, 1534);
   assert.equal(findLesson('rh1-05')?.title, '附点二分音符与延音线');
   assert.equal(lessonCourse('rh1-05')?.id, 'ear');
-  // The index keeps what lists need and leaves lesson bodies to the full content.
+  // The index keeps what lists need and leaves lesson intros and bodies to on-demand chunks.
   const sample = courseIndex.find(course => course.id === 'ear')!.lessons[0] as Record<string, unknown>;
-  assert.deepEqual(Object.keys(sample).sort(), ['id', 'intro', 'minutes', 'title', 'widget']);
+  assert.deepEqual(Object.keys(sample).sort(), ['id', 'minutes', 'title']);
 });
 
 test('search over the index finds the same courses as search over the full content', () => {
@@ -66,6 +67,7 @@ test('first-screen modules use the light index, not the full lesson content', ()
     if (!['Traditional.tsx', 'World.tsx'].includes(file))
       assert.doesNotMatch(source, /from '\.\/(traditional|world)-catalog(\.ts)?'/, file);
     assert.doesNotMatch(source, /from '\.\/instrument-credits'/, file);
+    assert.doesNotMatch(source, /from '\.\/lesson-intros'/, file);
   }
 });
 
@@ -100,7 +102,13 @@ test('each lesson loads from its own chunk with the same content as the full dat
   assert.equal(lessonChunk('piano-l5-05'), 'piano-l5');
   assert.equal(lessonChunk('piano-1'), 'catalog');
   await assert.rejects(loadLesson('piano-l9-99'));
-  // Reading links come from a small generated module that matches the courses.
+  // Reading links and lesson intros come from small generated modules loaded on demand.
+  const { lessonIntros } = await loadLessonIntros();
+  assert.deepEqual(
+    lessonIntros,
+    Object.fromEntries(fullLessons.map(lesson => [lesson.id, lesson.intro])),
+    'Lesson intros are out of date: run `npm run index` and commit src/lesson-intros.ts',
+  );
   const { courseSources } = await loadSources();
   assert.deepEqual(
     courseSources,

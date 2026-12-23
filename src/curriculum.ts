@@ -181,6 +181,9 @@ export const lines: LineInfo[] = [
 ];
 export const instrumentLines = lines.filter(line => line.id !== 'core');
 export const findLine = (id: string) => lines.find(line => line.id === id);
+export function isGradedInstrument(id: string): id is InstrumentLine {
+  return instrumentLines.some(line => line.id === id);
+}
 
 /** Planned lessons per stage for every instrument line (template in the outline, section 5.1). */
 export { instrumentStageSize };
@@ -364,9 +367,21 @@ export function lessonPlace(lessonId: string): { line: LineId; stage: Stage } | 
 }
 
 export function reviewSchedule(progress: Progress) {
-  return pendingReviews(progress.review).filter(({ id }) => {
-    const place = lessonPlace(reviewLessonId(id));
-    return place?.line === 'core' && place.stage <= 2;
+  return pendingReviews(progress.review).filter(({ id }) => Boolean(lessonPlace(reviewLessonId(id))));
+}
+
+export const SKILLS: Skill[] = ['rh', 'nt', 'th', 'ea', 'pf', 'cr', 'ls'];
+
+/** Completed and total lessons per capability axis (main line, plus the chosen instrument on `pf`). */
+export function skillProgress(progress: Progress) {
+  const chosen = progress.instrument && isGradedInstrument(progress.instrument) ? progress.instrument : null;
+  const doneSet = new Set(progress.completed);
+  return SKILLS.map(skill => {
+    const lessonIds = units
+      .filter(unit => unit.skill === skill && (unit.line === 'core' || (skill === 'pf' && unit.line === chosen)))
+      .flatMap(unit => unit.items.flatMap(item => ('lesson' in item ? [item.lesson] : [])));
+    const done = lessonIds.filter(id => doneSet.has(id)).length;
+    return { skill, name: skillNames[skill], done, total: lessonIds.length };
   });
 }
 
@@ -395,7 +410,7 @@ export function stagePassed(progress: Progress, line: LineId, stage: Stage): boo
       publishedLessons(line, stage).every(id => progress.completed.includes(id)) &&
       portfolioItemIds.every(id => progress.portfolio.includes(id))
     );
-  if (stage === 5 && !stageUnlocked(progress, line, stage)) return false;
+  if (line !== 'core' && stage > 0 && !stageUnlocked(progress, line, stage)) return false;
   if (stage < 5 && progress.passedTests.includes(`${line}-l${stage}`)) return true;
   if (line === 'core') return (progress.placement?.stage ?? 0) > stage;
   const published = publishedLessons(line, stage);

@@ -28,7 +28,7 @@
 - `src/catalog-quiz.ts`：中国与世界乐器认识课的测验生成：错误选项按乐器分别挑选、来自其他演奏类别、隐去乐器自身名称，解析说明每个错误选项对应的乐器。
 - `src/Dialog.tsx`：共用的原生模态窗口。
 - `src/CatalogPager.tsx`：各目录共用的分页器。
-- `src/course-index.ts`、`src/course-meta.ts`、`src/lesson-index.ts`（生成）：首屏用的课程目录索引与共用搜索规则，见下文“按需加载”。
+- `src/course-index.ts`、`src/course-meta.ts`、`src/lesson-index.ts`（生成）、`src/lesson-intros.ts`（生成）：首屏用的轻量课程目录索引、按需加载的课程一句话简介与共用搜索规则，见下文“按需加载”。
 - `src/InstrumentFigure.tsx`：带图注、署名和放大查看的配图（按需加载）；`src/InstrumentImage.tsx` 只显示图片本身。
 - `src/useCatalogPage.ts`：共用分页状态；搜索或筛选条件变化时，在渲染结果前条件式重置页码，保留筛选与比较清单等其他状态。也覆盖顶部共享搜索框传入的查询变化。
 
@@ -38,7 +38,7 @@
 
 首屏只包含外壳、课程目录索引和轻量配图信息：
 
-- **课程目录索引** `src/lesson-index.ts`：每条路线与每节课的标题、简介、时长和互动类型，由 `scripts/build-lesson-index.mjs` 从课程模块生成（`npm run index`，`npm run build` 会先运行它）。列表、搜索、概览和学习路线通过 `src/course-index.ts` 读取它；搜索规则与完整数据共用 `src/course-meta.ts` 的 `courseMatches`。改了课程后若忘记重新生成，`tests/lesson-index.test.ts` 会失败。
+- **课程目录索引** `src/lesson-index.ts` 与 `src/lesson-intros.ts`：`lesson-index.ts` 用紧凑元组保存每条路线及每节课的编号、标题与时长，供首屏列表、搜索、概览与学习路线使用；1,534 节课的简介单独生成在 `src/lesson-intros.ts` 中，打开单门课程页或学习路线页时由 `loadLessonIntros()` 按需加载。三份生成文件（`lesson-index.ts`、`lesson-intros.ts`、`course-sources.ts`）均由 `scripts/build-lesson-index.mjs` 生成（`npm run index`，`npm run build` 会先运行它）。搜索规则与完整数据共用 `src/course-meta.ts` 的 `courseMatches`。改了课程后若忘记重新生成，`tests/lesson-index.test.ts` 会失败。
 - **课程正文**按块按需加载：打开课程时由 `src/course-index.ts` 的 `loadLesson` 导入对应块。主线和各乐器线的 L5 分别单独加载，其余按路线或目录课程（`catalog-content.ts`）加载。每块只加载一次，失败时下次打开会重试并显示刷新提示；首屏空闲约 2 秒后会预取上次所学课程所在的块。课程的延伸阅读链接在生成的 `src/course-sources.ts` 中，阅读时按需加载。首屏模块不得静态导入 `data.ts`、乐器目录或图片署名；中国乐器、世界乐器、选乐器页只用轻量索引（选乐器页的演奏指南链接来自 `course-sources.ts`），除测试与索引脚本外任何模块都不在运行时导入 `data.ts`，测试会检查，并逐节核对每块加载出的课程与完整数据一致。
 - **配图**：`src/instrument-images.ts` 只含文件、尺寸、名称、类型与替代文字，供课程卡片使用；图注与署名在 `src/instrument-credits.ts`，随 `src/InstrumentFigure.tsx` 按需加载。两者都由 `scripts/sync-instrument-images.mjs` 生成。
 

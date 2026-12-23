@@ -44,12 +44,13 @@ import {
   findLesson,
   lessonCourse,
   loadLesson,
+  loadLessonIntros,
   loadSources,
   preloadLesson,
 } from './course-index';
 import type { CourseMeta } from './course-meta';
 import type { QuizItem, Track } from './data';
-import { localDate, mergeProgress, readProgress, streak, validateProgress } from './progress';
+import { localDate, mergeProgress, streak, validateProgress } from './progress';
 import { recordMistake, reviewQuestionId } from './review';
 import { BrandMark, CourseArt } from './Art';
 import { LearningProvider } from './state';
@@ -62,10 +63,12 @@ import { Dialog } from './Dialog';
 import {
   corePortfolioPath,
   findLine,
+  isGradedInstrument,
   lessonPlace,
   nextStep,
   publishedLessons,
   reviewSchedule,
+  skillProgress,
   stageLabel,
   stagePassed,
   stages,
@@ -74,7 +77,6 @@ import {
   testFor,
 } from './curriculum';
 import type { NextStep } from './curriculum';
-import { isSecondBatchLine } from './second-batch-order';
 
 // Pages and interactive tools load on demand so the first screen only ships the shell and course data.
 const PianoTool = lazy(() => import('./Tools').then(m => ({ default: m.PianoTool })));
@@ -223,6 +225,7 @@ function CourseCard({ course, onOpen }: { course: CourseMeta; onOpen: () => void
   const { progress } = useLearning();
   const count = course.lessons.filter(lesson => progress.completed.includes(lesson.id)).length;
   const Icon = trackIcons[course.id] ?? Music2;
+  const isGraded = isGradedInstrument(course.id) || course.id === 'theory' || course.id === 'ear';
   return (
     <button className={`course-card ${course.color}`} onClick={onOpen}>
       <div className="course-cover">
@@ -240,7 +243,7 @@ function CourseCard({ course, onOpen }: { course: CourseMeta; onOpen: () => void
         <div className="course-meta">
           <span>
             {course.lessons.length} 节课<span className="dot-separator">·</span>
-            {course.level ? '认识与启蒙' : '零基础友好'}
+            {isGraded ? 'L0–L5 分级' : course.level ? '认识与启蒙' : '零基础友好'}
           </span>
           <span className="card-arrow">
             <ArrowRight size={16} />
@@ -299,9 +302,9 @@ function Overview({ go, onSettings }: { go: Go; onSettings: () => void }) {
         }
       : {
           title: '选一件乐器同行',
-          detail: '九条分级路线，含尤克里里、卡林巴、竖笛和架子鼓',
+          detail: '九条 L0–L5 乐器路线，挑选一件和主线一起学',
           done: false,
-          path: '/path/ukulele',
+          path: '/path',
         },
     { title: '听一听，两个音有多远', detail: '听觉训练 · 音程听辨', done: today.exercises > 0, path: '/practice/ear' },
     {
@@ -526,7 +529,7 @@ function Overview({ go, onSettings }: { go: Go; onSettings: () => void }) {
           <div className="mini-stats">
             <div>
               <strong>
-                {progress.completed.length}
+                {progress.completed.filter(id => !!findLesson(id)).length}
                 <small>节</small>
               </strong>
               <span>已完成课程</span>
@@ -561,6 +564,30 @@ function Overview({ go, onSettings }: { go: Go; onSettings: () => void }) {
   );
 }
 
+function CourseLessonList({ course, completed, go }: { course: CourseMeta; completed: string[]; go: Go }) {
+  const { lessonIntros } = use(loadLessonIntros());
+  return (
+    <div className="lesson-list">
+      {course.lessons.map((lesson, index) => (
+        <button key={lesson.id} onClick={() => go(`/lesson/${lesson.id}`)}>
+          <span className={`lesson-number ${completed.includes(lesson.id) ? 'complete' : ''}`}>
+            {completed.includes(lesson.id) ? <Check size={18} /> : String(index + 1).padStart(2, '0')}
+          </span>
+          <span className="lesson-title">
+            <strong>{lesson.title}</strong>
+            <small>{lessonIntros[lesson.id] ?? ''}</small>
+          </span>
+          <span className="lesson-duration">
+            <Clock3 size={13} />
+            {lesson.minutes} 分钟
+          </span>
+          <ChevronRight size={18} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function CoursesPage({
   go,
   query,
@@ -576,7 +603,8 @@ function CoursesPage({
   const [filter, setFilter] = useState('all');
   const [page, setPage] = useCatalogPage([query, filter]);
   if (course) {
-    const graded = isSecondBatchLine(course.id);
+    const graded = isGradedInstrument(course.id);
+    const mainLine = course.id === 'theory' || course.id === 'ear';
     const completed = course.lessons.filter(lesson => progress.completed.includes(lesson.id)).length;
     const next = course.lessons.find(lesson => !progress.completed.includes(lesson.id)) ?? course.lessons[0];
     return (
@@ -598,7 +626,8 @@ function CoursesPage({
             <div className="banner-meta">
               <span>
                 <BookOpen size={15} />
-                {course.lessons.length} 节{graded ? ' L0–L5 分级课' : course.level ? '认识与启蒙课' : '入门课'}
+                {course.lessons.length} 节
+                {graded ? ' L0–L5 分级课' : mainLine ? ' L0–L5 主线课' : course.level ? '认识与启蒙课' : '入门课'}
               </span>
               <span>
                 <Clock3 size={15} />约 {course.lessons.reduce((sum, lesson) => sum + lesson.minutes, 0)} 分钟
@@ -608,9 +637,12 @@ function CoursesPage({
                 已完成 {completed} 节
               </span>
             </div>
-            <button className="button dark" onClick={() => go(graded ? `/path/${course.id}` : `/lesson/${next.id}`)}>
+            <button
+              className="button dark"
+              onClick={() => go(graded ? `/path/${course.id}` : mainLine ? '/path/core' : `/lesson/${next.id}`)}
+            >
               <Play size={15} />
-              {graded ? '打开分级学习路线' : completed ? '继续学习' : '开始这条路线'}
+              {graded || mainLine ? '打开分级学习路线' : completed ? '继续学习' : '开始这条路线'}
             </button>
           </div>
           {instrumentImages[course.id] ? (
@@ -641,24 +673,9 @@ function CoursesPage({
               {completed} / {course.lessons.length} 已完成
             </span>
           </div>
-          <div className="lesson-list">
-            {course.lessons.map((lesson, index) => (
-              <button key={lesson.id} onClick={() => go(`/lesson/${lesson.id}`)}>
-                <span className={`lesson-number ${progress.completed.includes(lesson.id) ? 'complete' : ''}`}>
-                  {progress.completed.includes(lesson.id) ? <Check size={18} /> : String(index + 1).padStart(2, '0')}
-                </span>
-                <span className="lesson-title">
-                  <strong>{lesson.title}</strong>
-                  <small>{lesson.intro}</small>
-                </span>
-                <span className="lesson-duration">
-                  <Clock3 size={13} />
-                  {lesson.minutes} 分钟
-                </span>
-                <ChevronRight size={18} />
-              </button>
-            ))}
-          </div>
+          <Suspense fallback={loading}>
+            <CourseLessonList course={course} completed={progress.completed} go={go} />
+          </Suspense>
         </section>
       </>
     );
@@ -877,10 +894,26 @@ function PracticePage({ go, tool }: { go: Go; tool: string }) {
 function ProgressPage({ go }: { go: Go }) {
   const { progress, update, notify } = useLearning();
   const fileInput = useRef<HTMLInputElement>(null);
+  const [routeScope, setRouteScope] = useState<'active' | 'all'>('active');
+  const [routePage, setRoutePage] = useCatalogPage([routeScope]);
   const total = Object.values(progress.days).reduce(
     (sum, day) => ({ seconds: sum.seconds + day.seconds, exercises: sum.exercises + day.exercises }),
     { seconds: 0, exercises: 0 },
   );
+  const skills = skillProgress(progress);
+  const completedSet = new Set(progress.completed);
+  const activeCourses = courses.filter(
+    course =>
+      course.id === 'theory' ||
+      course.id === 'ear' ||
+      isGradedInstrument(course.id) ||
+      course.lessons.some(lesson => completedSet.has(lesson.id)),
+  );
+  const visibleCourses = routeScope === 'active' ? activeCourses : courses;
+  const routePages = Math.max(1, Math.ceil(visibleCourses.length / 18));
+  const currentRoutePage = Math.min(routePage, routePages);
+  const pagedCourses =
+    routeScope === 'active' ? visibleCourses : visibleCourses.slice((currentRoutePage - 1) * 18, currentRoutePage * 18);
   const dates = Array.from({ length: 35 }, (_, index) => {
     const date = new Date();
     date.setHours(12, 0, 0, 0);
@@ -1002,16 +1035,61 @@ function ProgressPage({ go }: { go: Go }) {
       <section className="section-block">
         <div className="section-title">
           <div>
+            <h2>七条能力轴进度</h2>
+            <p>
+              统计音乐素养主线各能力模块完成度
+              {progress.instrument && isGradedInstrument(progress.instrument)
+                ? `，“演奏”已计入你的乐器（${findLine(progress.instrument)!.name}）`
+                : '；在学习路线设好“我的乐器”后，“演奏”将一并计入该乐器线'}
+              。
+            </p>
+          </div>
+          <button className="text-button" onClick={() => go('/path')}>
+            查看学习路线
+            <ArrowRight size={15} />
+          </button>
+        </div>
+        <div className="skill-grid">
+          {skills.map(item => {
+            const percent = item.total ? Math.round((item.done / item.total) * 100) : 0;
+            return (
+              <div className="skill-card" key={item.skill}>
+                <div className="skill-card-head">
+                  <strong>{item.name}</strong>
+                  <span>
+                    {item.done} / {item.total} 节 · {percent}%
+                  </span>
+                </div>
+                <span className="course-progress">
+                  <span style={{ width: `${percent}%` }} />
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+      <section className="section-block">
+        <div className="section-title">
+          <div>
             <h2>你的学习路线</h2>
             <p>每完成一课，都为下一段旋律铺好路。</p>
           </div>
+          <div className="segmented" role="group" aria-label="路线显示范围">
+            <button className={routeScope === 'active' ? 'selected' : ''} onClick={() => setRouteScope('active')}>
+              分级与已学 ({activeCourses.length})
+            </button>
+            <button className={routeScope === 'all' ? 'selected' : ''} onClick={() => setRouteScope('all')}>
+              全部路线 ({courses.length})
+            </button>
+          </div>
         </div>
         <div className="route-progress-list">
-          {courses.map(course => {
-            const count = course.lessons.filter(lesson => progress.completed.includes(lesson.id)).length;
+          {pagedCourses.map(course => {
+            const count = course.lessons.filter(lesson => completedSet.has(lesson.id)).length;
             const Icon = trackIcons[course.id] ?? Music2;
+            const graded = isGradedInstrument(course.id);
             return (
-              <button key={course.id} onClick={() => go(`/courses/${course.id}`)}>
+              <button key={course.id} onClick={() => go(graded ? `/path/${course.id}` : `/courses/${course.id}`)}>
                 <span className={`tool-icon ${course.color}`}>
                   <Icon size={22} />
                 </span>
@@ -1029,6 +1107,16 @@ function ProgressPage({ go }: { go: Go }) {
             );
           })}
         </div>
+        {routeScope === 'all' && (
+          <CatalogPager
+            page={currentRoutePage}
+            pages={routePages}
+            onChange={value => {
+              setRoutePage(value);
+              window.scrollTo({ top: 0, behavior: 'instant' });
+            }}
+          />
+        )}
       </section>
       <div className="gentle-tip">
         <ArrowDownToLine size={21} />
@@ -1121,9 +1209,9 @@ function LessonReader({ id, go }: { id: string; go: Go }) {
   const course = lessonCourse(lesson.id)!;
   const place = lessonPlace(lesson.id);
   const core = place?.line === 'core' ? place : undefined;
-  const secondBatch = place && isSecondBatchLine(place.line) ? place : undefined;
-  const graded = core ?? secondBatch;
-  const reviewEnabled = core !== undefined && core.stage <= 2;
+  const graded = place;
+  const gradedLine = graded ? findLine(graded.line)! : undefined;
+  const reviewEnabled = place !== undefined;
   const sequence = graded
     ? publishedLessons(graded.line, graded.stage).map(lessonId => findLesson(lessonId)!)
     : course.lessons;
@@ -1166,8 +1254,12 @@ function LessonReader({ id, go }: { id: string; go: Go }) {
   return (
     <Dialog title={lesson.title} onClose={() => go(home)} className="lesson-dialog">
       <aside className={`reader-sidebar ${course.color}`}>
-        <span className="eyebrow">{core ? `CORE MUSICIANSHIP · L${core.stage}` : course.english}</span>
-        <h3>{core ? `${stages[core.stage].name} · ${stages[core.stage].title}` : course.title}</h3>
+        <span className="eyebrow">{graded ? `${gradedLine!.english} · L${graded.stage}` : course.english}</span>
+        <h3>
+          {graded
+            ? `${core ? '' : `${gradedLine!.name} · `}${stages[graded.stage].name} · ${stages[graded.stage].title}`
+            : course.title}
+        </h3>
         <CourseArt track={course.id} />
         <div className="reader-lesson-nav">
           {sequence.map((item, i) => (
@@ -1186,7 +1278,7 @@ function LessonReader({ id, go }: { id: string; go: Go }) {
       <article className="lesson-article">
         <LoadBoundary resetKey={lesson.id}>
           <div className="reader-breadcrumb">
-            {core ? `主线 · ${stageLabel(core.stage)}` : course.tag}
+            {graded ? `${core ? '主线' : gradedLine!.name} · ${stageLabel(graded.stage)}` : course.tag}
             <ChevronRight size={12} />第 {index + 1} / {sequence.length} 课
           </div>
           <h1>{lesson.title}</h1>
@@ -1390,9 +1482,10 @@ function Shell() {
     window.addEventListener('hashchange', closeMenu);
     return () => window.removeEventListener('hashchange', closeMenu);
   }, []);
+  const initialLastLesson = useRef(progress.lastLesson);
   useEffect(() => {
     // Warm up the chunk of the lesson the learner opened last (or the first main-line lesson).
-    const timer = setTimeout(() => void preloadLesson(readProgress().progress.lastLesson ?? 'rh0-01'), 2000);
+    const timer = setTimeout(() => void preloadLesson(initialLastLesson.current ?? 'rh0-01'), 2000);
     return () => clearTimeout(timer);
   }, []);
   function go(path: string) {

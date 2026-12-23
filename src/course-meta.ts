@@ -3,7 +3,7 @@
 // generated index (lesson-index.ts) from it with `toCourseMeta`.
 import type { Course, Lesson } from './data.ts';
 
-export type LessonMeta = Pick<Lesson, 'id' | 'title' | 'minutes' | 'intro' | 'widget'>;
+export type LessonMeta = Pick<Lesson, 'id' | 'title' | 'minutes'>;
 export type CourseMeta = Omit<Course, 'lessons' | 'sources'> & {
   /** Representative tradition of a Chinese instrument, used by search. */
   tradition?: string;
@@ -15,7 +15,7 @@ export function toCourseMeta(course: Course, tradition?: string): CourseMeta {
   return {
     ...rest,
     ...(tradition ? { tradition } : {}),
-    lessons: lessons.map(({ id, title, minutes, intro, widget }) => ({ id, title, minutes, intro, widget })),
+    lessons: lessons.map(({ id, title, minutes }) => ({ id, title, minutes })),
   };
 }
 

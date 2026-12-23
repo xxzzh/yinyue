@@ -2052,6 +2052,34 @@ input[type='range'] {
   border-radius: 9px;
   overflow: hidden;
 }
+.skill-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+.skill-card {
+  background: #fefefa;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 15px 18px;
+}
+.skill-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.skill-card-head strong {
+  font-size: 13px;
+  font-weight: 500;
+  color: #5e7450;
+}
+.skill-card-head span {
+  font-size: 11px;
+  color: #8f9f7d;
+  white-space: nowrap;
+}
 .route-progress-list > button {
   display: flex;
   width: 100%;
