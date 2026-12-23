@@ -10,7 +10,9 @@
 - `src/learning.ts`：稳定的 React Context 与 hooks，和组件导出分离以支持开发热更新。
 - `src/Tools.tsx`：钢琴、吉他、听音、节拍器、视唱、乐谱等工具。
 - `src/midi.ts`：可独立测试的 MIDI 连接生命周期；合并等待中的权限请求，卸载后忽略返回结果，按设备状态增删本页事件监听，不覆盖其他监听者。
-- `src/App.tsx`：页面导航、课程窗口、搜索、记录导入导出、个人学习设置。
+- `src/App.tsx`：外壳导航、学习概览、课程目录搜索与个人学习设置；重型页面与阅读器分别拆分为 `src/PracticePage.tsx`、`src/ProgressPage.tsx`、`src/LessonReader.tsx` 按需加载。
+- `src/SecondBatchWidgets.tsx` 与 `src/second-batch-guides.ts`：尤克里里四弦和弦图、17 键卡林巴互动键位图与英式高音竖笛指孔图（纯 SVG + 合成参考音，按需加载），用于第二批乐器课程与练习室。
+- `public/manifest.webmanifest` 与 `public/sw.js`：轻量 PWA 离线缓存（导航网络优先、哈希静态资源与媒体缓存优先），兼容 GitHub Pages 子路径与本地静态服务。
 - `src/Art.tsx`：原创 SVG 音乐插画；有配图的乐器课程改用 `InstrumentImage` 显示真实照片。
 - `src/instrument-guides.ts`：每件乐器的使用说明与演奏指南链接，及排序去重规则 `playingGuides`。
 - `src/curriculum.ts`：分级学习路线（[大纲](curriculum-outline.md)）：阶段、能力轴、主线与乐器线单元、解锁规则和下一步推荐。用 `lesson.id` 引用现有课程，规划中的课程只存标题。

@@ -8,6 +8,7 @@ import {
   Mic,
   MicOff,
   Play,
+  Repeat,
   RotateCcw,
   Shuffle,
   Square,
@@ -41,10 +42,11 @@ import { beatCells, countIn, melodyQuestion, rhythmQuestion, rhythmScore } from 
 import type { BeatCell } from './dictation';
 import { detectPitch, matchesTarget, nearestNote } from './pitch';
 import type { NoteReading } from './pitch';
-import { parseTab, tabEvents } from './tab';
+import { parseTab, tabBars, tabEvents } from './tab';
 import {
   jianpuEvents,
   jianpuToMusicXml,
+  measures,
   mergeParts,
   parseJianpu,
   parseSequence,
@@ -84,7 +86,7 @@ function usePlayer() {
     id: string,
     events: MusicEvent[],
     bpm: number,
-    options: { click?: boolean; instrument?: 'piano' | 'guitar' | 'wind' } = {},
+    options: { click?: boolean; instrument?: 'piano' | 'guitar' | 'wind'; loop?: boolean } = {},
   ) {
     halt();
     const current = ++run.current;
@@ -139,14 +141,16 @@ function wrapTriplets(
   return out;
 }
 
-function JianpuLine({
+export function JianpuLine({
   score,
   active,
   marks,
+  loopRange,
 }: {
   score: Jianpu;
   active: number;
   marks?: { bar: number; label: string }[];
+  loopRange?: [number, number];
 }) {
   const groups: { tokens: { token: JianpuToken; index: number }[]; bar?: JianpuToken }[] = [{ tokens: [] }];
   score.tokens.forEach((token, index) => {
@@ -164,9 +168,11 @@ function JianpuLine({
       {groups.map((group, g) => {
         let position = 0;
         let previousLines = 0;
-        const mark = marks?.find(item => item.bar === g + 1);
+        const barNumber = g + 1;
+        const inLoop = !!loopRange && group.tokens.length > 0 && barNumber >= loopRange[0] && barNumber <= loopRange[1];
+        const mark = marks?.find(item => item.bar === barNumber);
         return (
-          <span className="jp-measure" key={g}>
+          <span className={`jp-measure${inLoop ? ' in-loop' : ''}`} key={g}>
             {mark && <span className={`jp-mark${mark === currentMark ? ' current' : ''}`}>{mark.label}</span>}
             {wrapTriplets(group.tokens, ({ token, index }) => {
               if (token.kind === 'dash') {
@@ -214,6 +220,12 @@ function JianpuLine({
   );
 }
 
+const speedRates = [
+  { rate: 1, label: '原速' },
+  { rate: 0.75, label: '慢速 75%' },
+  { rate: 0.55, label: '超慢 55%' },
+] as const;
+
 function JianpuCard({
   example,
   id,
@@ -223,8 +235,16 @@ function JianpuCard({
   id: string;
   player: ReturnType<typeof usePlayer>;
 }) {
-  const [slow, setSlow] = useState(false);
+  const [speedIndex, setSpeedIndex] = useState(0);
+  const [click, setClick] = useState(false);
+  const [loop, setLoop] = useState(false);
   const score = parseJianpu(example.score);
+  const barCount = measures(score).length;
+  const [loopFrom, setLoopFrom] = useState(1);
+  const [loopTo, setLoopTo] = useState(barCount);
+  const clampedFrom = Math.min(Math.max(1, loopFrom), Math.max(1, barCount));
+  const clampedTo = Math.min(Math.max(clampedFrom, loopTo), Math.max(1, barCount));
+  const loopRange: [number, number] | undefined = loop && barCount > 1 ? [clampedFrom, clampedTo] : undefined;
   // A left-hand part shares the right hand's key and time signature unless it states its own.
   const left = example.left
     ? parseJianpu(
@@ -232,7 +252,7 @@ function JianpuCard({
       )
     : undefined;
   const events = shiftOctaves(
-    left ? mergeParts(jianpuEvents(score), jianpuEvents(left)) : jianpuEvents(score),
+    left ? mergeParts(jianpuEvents(score, loopRange), jianpuEvents(left, loopRange)) : jianpuEvents(score, loopRange),
     example.playOctave,
   );
   const view = example.view ?? 'jianpu';
@@ -240,49 +260,113 @@ function JianpuCard({
   // The latest sounding note of each hand is highlighted.
   const activeFor = (part?: 'right' | 'left') => {
     if (!playing || player.step < 0) return -1;
-    for (let i = player.step; i >= 0; i--) if (!left || events[i].part === part) return events[i].token ?? -1;
+    for (let i = player.step; i >= 0; i--) if (!left || events[i]?.part === part) return events[i]?.token ?? -1;
     return -1;
   };
-  const tempo = (example.tempo ?? 80) * (slow ? 0.75 : 1);
+  const speed = speedRates[speedIndex];
+  const tempo = Math.round((example.tempo ?? 80) * speed.rate);
   return (
     <div className="jianpu-card">
       <div className="jp-head">
         <div>
           <strong>{example.title}</strong>
           <span>
-            1={score.key.replace('b', '♭').replace('#', '♯')} · {score.beats}/{score.beatType}
+            1={score.key.replace('b', '♭').replace('#', '♯')} · {score.beats}/{score.beatType} · {tempo} BPM
           </span>
         </div>
         <div className="jp-actions">
           <button
-            className={`text-button${slow ? ' selected' : ''}`}
-            aria-pressed={slow}
-            onClick={() => setSlow(value => !value)}
+            className={`text-button${speedIndex > 0 ? ' selected' : ''}`}
+            aria-pressed={speedIndex > 0}
+            onClick={() => {
+              if (playing) player.halt();
+              setSpeedIndex(index => (index + 1) % speedRates.length);
+            }}
           >
             <Gauge size={14} />
-            慢速
+            {speed.label}
           </button>
+          <button
+            className={`text-button${click ? ' selected' : ''}`}
+            aria-pressed={click}
+            onClick={() => {
+              if (playing) player.halt();
+              setClick(value => !value);
+            }}
+          >
+            节拍器
+          </button>
+          {barCount > 1 && (
+            <button
+              className={`text-button${loop ? ' selected' : ''}`}
+              aria-pressed={loop}
+              onClick={() => {
+                if (playing) player.halt();
+                setLoop(value => !value);
+              }}
+            >
+              <Repeat size={14} />
+              循环
+            </button>
+          )}
           <button
             className="button primary small"
             onClick={() =>
-              playing ? player.halt() : player.start(id, events, tempo, { instrument: example.instrument })
+              playing ? player.halt() : player.start(id, events, tempo, { instrument: example.instrument, click, loop })
             }
           >
             {playing ? <Square size={14} /> : <Play size={14} />}
-            {playing ? '停止' : '播放'}
+            {playing ? '停止' : loop ? '循环播放' : '播放'}
           </button>
         </div>
       </div>
+      {loop && barCount > 1 && (
+        <div className="loop-bar-controls" role="group" aria-label="A–B 小节循环范围">
+          <span>循环小节：第</span>
+          <select
+            aria-label="循环起始小节"
+            value={clampedFrom}
+            onChange={event => {
+              if (playing) player.halt();
+              const next = Number(event.target.value);
+              setLoopFrom(next);
+              if (next > clampedTo) setLoopTo(next);
+            }}
+          >
+            {Array.from({ length: barCount }, (_, i) => i + 1).map(bar => (
+              <option key={bar} value={bar}>
+                {bar}
+              </option>
+            ))}
+          </select>
+          <span>到第</span>
+          <select
+            aria-label="循环结束小节"
+            value={clampedTo}
+            onChange={event => {
+              if (playing) player.halt();
+              setLoopTo(Number(event.target.value));
+            }}
+          >
+            {Array.from({ length: barCount - clampedFrom + 1 }, (_, i) => clampedFrom + i).map(bar => (
+              <option key={bar} value={bar}>
+                {bar}
+              </option>
+            ))}
+          </select>
+          <span>小节（共 {barCount} 小节）</span>
+        </div>
+      )}
       {view !== 'staff' &&
         (left ? (
           <div className="jp-hands">
             <span className="jp-hand-label">{example.parts?.[0] ?? '右手'}</span>
-            <JianpuLine score={score} active={activeFor('right')} marks={example.marks} />
+            <JianpuLine score={score} active={activeFor('right')} marks={example.marks} loopRange={loopRange} />
             <span className="jp-hand-label">{example.parts?.[1] ?? '左手'}</span>
-            <JianpuLine score={left} active={activeFor('left')} />
+            <JianpuLine score={left} active={activeFor('left')} loopRange={loopRange} />
           </div>
         ) : (
-          <JianpuLine score={score} active={activeFor()} marks={example.marks} />
+          <JianpuLine score={score} active={activeFor()} marks={example.marks} loopRange={loopRange} />
         ))}
       {view !== 'jianpu' && (
         <ScorePreview
@@ -686,39 +770,113 @@ const stringNames = ['e', 'B', 'G', 'D', 'A', 'E'];
 
 /** Six-line tablature with playback on the guitar voice; the sounding column is highlighted. */
 function TabCard({ example, id, player }: { example: TabExample; id: string; player: ReturnType<typeof usePlayer> }) {
-  const [slow, setSlow] = useState(false);
+  const [speedIndex, setSpeedIndex] = useState(0);
+  const [click, setClick] = useState(false);
+  const [loop, setLoop] = useState(false);
   const tab = parseTab(example.score);
-  const events = tabEvents(tab);
+  const barCount = tabBars(tab).length;
+  const [loopFrom, setLoopFrom] = useState(1);
+  const [loopTo, setLoopTo] = useState(barCount);
+  const clampedFrom = Math.min(Math.max(1, loopFrom), Math.max(1, barCount));
+  const clampedTo = Math.min(Math.max(clampedFrom, loopTo), Math.max(1, barCount));
+  const loopRange: [number, number] | undefined = loop && barCount > 1 ? [clampedFrom, clampedTo] : undefined;
+  const events = tabEvents(tab, loopRange);
   const playing = player.playing === id;
   const active = playing && player.step >= 0 ? (events[player.step]?.token ?? -1) : -1;
-  const tempo = (example.tempo ?? 80) * (slow ? 0.75 : 1);
+  const speed = speedRates[speedIndex];
+  const tempo = Math.round((example.tempo ?? 80) * speed.rate);
   return (
     <div className="jianpu-card">
       <div className="jp-head">
         <div>
           <strong>{example.title}</strong>
           <span>
-            六线谱 · {tab.beats}/{tab.beatType} · 最上面一条线是第 1 弦
+            六线谱 · {tab.beats}/{tab.beatType} · {tempo} BPM · 最上面一条线是第 1 弦
           </span>
         </div>
         <div className="jp-actions">
           <button
-            className={`text-button${slow ? ' selected' : ''}`}
-            aria-pressed={slow}
-            onClick={() => setSlow(value => !value)}
+            className={`text-button${speedIndex > 0 ? ' selected' : ''}`}
+            aria-pressed={speedIndex > 0}
+            onClick={() => {
+              if (playing) player.halt();
+              setSpeedIndex(index => (index + 1) % speedRates.length);
+            }}
           >
             <Gauge size={14} />
-            慢速
+            {speed.label}
           </button>
           <button
+            className={`text-button${click ? ' selected' : ''}`}
+            aria-pressed={click}
+            onClick={() => {
+              if (playing) player.halt();
+              setClick(value => !value);
+            }}
+          >
+            节拍器
+          </button>
+          {barCount > 1 && (
+            <button
+              className={`text-button${loop ? ' selected' : ''}`}
+              aria-pressed={loop}
+              onClick={() => {
+                if (playing) player.halt();
+                setLoop(value => !value);
+              }}
+            >
+              <Repeat size={14} />
+              循环
+            </button>
+          )}
+          <button
             className="button primary small"
-            onClick={() => (playing ? player.halt() : player.start(id, events, tempo, { instrument: 'guitar' }))}
+            onClick={() =>
+              playing ? player.halt() : player.start(id, events, tempo, { instrument: 'guitar', click, loop })
+            }
           >
             {playing ? <Square size={14} /> : <Play size={14} />}
-            {playing ? '停止' : '播放'}
+            {playing ? '停止' : loop ? '循环播放' : '播放'}
           </button>
         </div>
       </div>
+      {loop && barCount > 1 && (
+        <div className="loop-bar-controls" role="group" aria-label="六线谱 A–B 小节循环范围">
+          <span>循环小节：第</span>
+          <select
+            aria-label="循环起始小节"
+            value={clampedFrom}
+            onChange={event => {
+              if (playing) player.halt();
+              const next = Number(event.target.value);
+              setLoopFrom(next);
+              if (next > clampedTo) setLoopTo(next);
+            }}
+          >
+            {Array.from({ length: barCount }, (_, i) => i + 1).map(bar => (
+              <option key={bar} value={bar}>
+                {bar}
+              </option>
+            ))}
+          </select>
+          <span>到第</span>
+          <select
+            aria-label="循环结束小节"
+            value={clampedTo}
+            onChange={event => {
+              if (playing) player.halt();
+              setLoopTo(Number(event.target.value));
+            }}
+          >
+            {Array.from({ length: barCount - clampedFrom + 1 }, (_, i) => clampedFrom + i).map(bar => (
+              <option key={bar} value={bar}>
+                {bar}
+              </option>
+            ))}
+          </select>
+          <span>小节（共 {barCount} 小节）</span>
+        </div>
+      )}
       <div className="tab-staff" role="img" aria-label={`${example.title}：六线谱 ${example.score}`}>
         <div className="tab-labels" aria-hidden="true">
           {stringNames.map((name, i) => (

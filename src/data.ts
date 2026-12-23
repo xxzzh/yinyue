@@ -215,6 +215,12 @@ export interface Lesson {
   chorale?: ChoraleTask;
   /** Chord names (music.ts) shown by the guitar widget. */
   chords?: string[];
+  /** Chord names (second-batch-guides.ts) shown by the interactive ukulele chord diagram. */
+  ukuleleChords?: string[];
+  /** Notes (second-batch-guides.ts) highlighted on the 17-key kalimba diagram. */
+  kalimbaNotes?: string[];
+  /** Notes (second-batch-guides.ts) shown on the baroque soprano recorder fingering diagram. */
+  recorderNotes?: string[];
 }
 export interface Course {
   id: Track;

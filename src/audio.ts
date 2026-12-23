@@ -110,18 +110,18 @@ export async function metronome(bpm: number, onBeat: (beat: number) => void, bea
 export async function playEvents(
   events: MusicEvent[],
   bpm: number,
-  options: { click?: boolean; instrument?: Voice; onStep?: (index: number) => void } = {},
+  options: { click?: boolean; instrument?: Voice; loop?: boolean; onStep?: (index: number) => void } = {},
 ): Promise<() => void> {
   const e = await engine();
   const beat = 60 / bpm;
-  const start = e.tone.now() + 0.1;
+  let start = e.tone.now() + 0.1;
   // Events follow one another unless they carry their own start (two hands playing together).
-  const times: number[] = [];
+  const offsets: number[] = [];
   let cursor = 0;
   let total = 0;
   for (const event of events) {
     const at = event.start ?? cursor;
-    times.push(start + at * beat);
+    offsets.push(at);
     cursor = at + event.beats;
     total = Math.max(total, cursor);
   }
@@ -138,32 +138,39 @@ export async function playEvents(
   };
   let next = 0;
   let nextClick = 0;
+  const totalClicks = Math.ceil(total);
   const timer = setInterval(() => {
     const now = e.tone.now();
-    while (next < events.length && times[next] < now + 0.12) {
+    while (next < events.length && start + offsets[next] * beat < now + 0.12) {
       const event = events[next];
       const index = next;
+      const when = start + offsets[index] * beat;
       if (event.notes.length) {
         const length = Math.max(0.08, event.beats * beat * 0.92);
         // Chords on the guitar are strummed: low to high, or high to low for an up-strum.
-        if (options.instrument === 'wind')
-          e.wind.triggerAttackRelease(event.notes, length, times[index], event.velocity);
+        if (options.instrument === 'wind') e.wind.triggerAttackRelease(event.notes, length, when, event.velocity);
         else if (options.instrument === 'guitar')
           (event.up ? [...event.notes].reverse() : event.notes).forEach((note, i) =>
-            e.guitar.triggerAttackRelease(note, length, times[index] + i * 0.016),
+            e.guitar.triggerAttackRelease(note, length, when + i * 0.016),
           );
-        else e.piano.triggerAttackRelease(event.notes, length, times[index], event.velocity);
+        else e.piano.triggerAttackRelease(event.notes, length, when, event.velocity);
       }
-      later(times[index] - now, () => options.onStep?.(index));
+      later(when - now, () => options.onStep?.(index));
       next++;
     }
-    while (options.click && nextClick < Math.ceil(total) && start + nextClick * beat < now + 0.12) {
+    while (options.click && nextClick < totalClicks && start + nextClick * beat < now + 0.12) {
       e.click.triggerAttackRelease(nextClick === 0 ? 'C6' : 'G5', 0.025, start + nextClick * beat);
       nextClick++;
     }
-    if (next >= events.length && (!options.click || nextClick >= Math.ceil(total))) {
-      clearInterval(timer);
-      later(start + total * beat - now, () => options.onStep?.(-1));
+    if (next >= events.length && (!options.click || nextClick >= totalClicks)) {
+      if (options.loop && total > 0) {
+        start += total * beat;
+        next = 0;
+        nextClick = 0;
+      } else {
+        clearInterval(timer);
+        later(start + total * beat - now, () => options.onStep?.(-1));
+      }
     }
   }, 25);
   return () => {

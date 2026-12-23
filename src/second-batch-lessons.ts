@@ -5,6 +5,7 @@ import type { DrumExample } from './drum-notation.ts';
 import { instrumentProfiles, stringNote } from './instrument-profiles.ts';
 import { parseSequence } from './jianpu.ts';
 import { lesson, q } from './lesson-kit.ts';
+import { kalimbaKeys, kalimbaPosition, recorderHoles, ukuleleShapes as shapes } from './second-batch-guides.ts';
 import { secondBatchOrder } from './second-batch-order.ts';
 import type { SecondBatchLine } from './second-batch-order.ts';
 
@@ -15,50 +16,18 @@ type Medium = { score: string; reference?: ListenClip; drum?: DrumExample; chord
 type Pools = { methods: string[]; evidences: string[] };
 
 const uke = instrumentProfiles.find(profile => profile.track === 'ukulele')!;
-// Shapes are ordered from string 4 to 1, for re-entrant gCEA tuning.
-const shapes: Record<string, number[]> = {
-  ...uke.chords,
-  G: [0, 2, 3, 2],
-  Dm: [2, 2, 1, 0],
-  Dm7: [2, 2, 1, 3],
-  A7: [0, 1, 0, 0],
-  D7: [2, 2, 2, 3],
-  Cmaj7: [0, 0, 0, 2],
-  Fmaj7: [2, 4, 1, 3],
-  Bb: [3, 2, 1, 1],
-  Am7: [0, 0, 0, 0],
-  Fm: [1, 0, 1, 3],
-  C高: [5, 4, 3, 3],
-  G高: [4, 2, 3, 2],
-};
-const kalimbaKeys = 'D6 B5 G5 E5 C5 A4 F4 D4 C4 E4 G4 B4 D5 F5 A5 C6 E6'.split(' ');
-const kalimbaPosition = (note: string) => {
-  const key = kalimbaKeys.indexOf(note);
-  if (key < 0) throw new Error(`Note outside the 17-key kalimba: ${note}`);
-  const offset = key - 8;
-  return offset === 0 ? '中央' : `${offset < 0 ? '左' : '右'}${Math.abs(offset)}`;
-};
-// Sounding octaves, with 0 for the back hole and ½ for a partly open back hole.
-const recorderHoles: Record<string, string> = {
-  C5: '01234567',
-  D5: '0123456',
-  E5: '012345',
-  F5: '0123467',
-  'F#5': '012356',
-  G5: '0123',
-  A5: '012',
-  Bb5: '0134',
-  B5: '01',
-  C6: '02',
-  D6: '2',
-  E6: '½12345',
-  F6: '½12346',
-  G6: '½123',
-};
 const dynamics = new Set(['pp', 'p', 'mp', 'mf', 'f', 'ff']);
 const allUkeFingerings = [...new Set(Object.values(shapes).map(shape => shape.join('–')))];
 const allKalimbaPositions = [...new Set(kalimbaKeys.map(kalimbaPosition))];
 const allRecorderFingerings = [...new Set(Object.values(recorderHoles))];
+
+function visualGuides(line: SecondBatchLine, medium: Medium) {
+  return {
+    ...(line === 'ukulele' && medium.chords?.length ? { ukuleleChords: medium.chords } : {}),
+    ...(line === 'kalimba' && medium.notes?.length ? { kalimbaNotes: medium.notes } : {}),
+    ...(line === 'recorder' && medium.notes?.length ? { recorderNotes: medium.notes } : {}),
+  };
+}
 
 function pickDistractors(seed: string, pool: string[], exclude: string, count = 3) {
   return [...new Set(pool)]
@@ -259,6 +228,7 @@ function makeOrientation(line: SecondBatchLine, id: string, setup: string, study
     drum: medium.drum,
     listen: medium.reference ? [medium.reference] : undefined,
     pitch,
+    ...visualGuides(line, medium),
     activity: {
       title: '完成第一次试奏',
       intro: '做完一步就勾选一步。最后用自己的录音或同伴的反馈确认结果。',
@@ -323,6 +293,7 @@ function makeStudy(
     record: recording
       ? { title: '录下两次试奏', prompt: evidence, seconds: 90, reference: medium.reference }
       : undefined,
+    ...visualGuides(line, medium),
     activity: listening
       ? undefined
       : {
@@ -357,6 +328,7 @@ function makeFinale(line: SecondBatchLine, id: string, stage: number, study: Stu
     widget: 'record',
     drum: medium.drum,
     record: { title: '演奏录音与自评', prompt: method, seconds: 120, reference: medium.reference },
+    ...visualGuides(line, medium),
     activity: {
       title: '关卡自评',
       intro: '录音可用上方工具或手机完成。回听后勾选清单，留下便于下次练习的记录。',

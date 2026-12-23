@@ -13,6 +13,21 @@ window.addEventListener('vite:preloadError', () => {
   window.location.reload();
 });
 
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  const isLocal = location.hostname === '127.0.0.1' || location.hostname === 'localhost';
+  window.addEventListener('load', () => {
+    if (isLocal) {
+      // Avoid stale Service Worker cache during local preview or Windows portable sessions.
+      void navigator.serviceWorker
+        .getRegistrations()
+        .then(list => list.forEach(reg => void reg.unregister()))
+        .catch(() => undefined);
+      return;
+    }
+    void navigator.serviceWorker.register('./sw.js').catch(() => undefined);
+  });
+}
+
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <App />

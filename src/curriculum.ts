@@ -372,6 +372,16 @@ export function reviewSchedule(progress: Progress) {
 
 export const SKILLS: Skill[] = ['rh', 'nt', 'th', 'ea', 'pf', 'cr', 'ls'];
 
+const skillPracticePath: Record<Skill, string> = {
+  rh: '/practice/rhythm',
+  nt: '/practice/sight',
+  th: '/practice/chorale',
+  ea: '/practice/ear',
+  pf: '/practice/piano',
+  cr: '/practice/dictation',
+  ls: '/traditional',
+};
+
 /** Completed and total lessons per capability axis (main line, plus the chosen instrument on `pf`). */
 export function skillProgress(progress: Progress) {
   const chosen = progress.instrument && isGradedInstrument(progress.instrument) ? progress.instrument : null;
@@ -383,6 +393,47 @@ export function skillProgress(progress: Progress) {
     const done = lessonIds.filter(id => doneSet.has(id)).length;
     return { skill, name: skillNames[skill], done, total: lessonIds.length };
   });
+}
+
+/** Picks the weakest unlocked capability axis and points to its next unfinished lesson or matching practice tool. */
+export function recommendedSkillFocus(progress: Progress) {
+  const chosen = progress.instrument && isGradedInstrument(progress.instrument) ? progress.instrument : null;
+  const doneSet = new Set(progress.completed);
+  const candidates = SKILLS.map(skill => {
+    const unlockedUnits = units.filter(
+      unit =>
+        unit.skill === skill &&
+        (unit.line === 'core' || (skill === 'pf' && unit.line === chosen)) &&
+        stageUnlocked(progress, unit.line, unit.stage),
+    );
+    const ids = unlockedUnits.flatMap(unit => unit.items.flatMap(item => ('lesson' in item ? [item.lesson] : [])));
+    const done = ids.filter(id => doneSet.has(id)).length;
+    const nextLesson = ids.find(id => !doneSet.has(id) && findLesson(id));
+    return {
+      skill,
+      name: skillNames[skill],
+      done,
+      total: ids.length,
+      ratio: ids.length ? done / ids.length : 1,
+      nextLesson,
+    };
+  }).filter(item => item.total > 0 && item.done < item.total);
+  if (!candidates.length) return undefined;
+  candidates.sort((a, b) => a.ratio - b.ratio);
+  const best = candidates[0];
+  const practicePath =
+    best.skill === 'pf' && chosen && ['piano', 'guitar', 'ukulele', 'kalimba', 'recorder', 'drums'].includes(chosen)
+      ? `/practice/${chosen}`
+      : skillPracticePath[best.skill];
+  return {
+    skill: best.skill,
+    name: best.name,
+    done: best.done,
+    total: best.total,
+    nextLesson: best.nextLesson,
+    actionPath: best.nextLesson ? `/lesson/${best.nextLesson}` : practicePath,
+    practicePath,
+  };
 }
 
 /** Which stages have a test. The questions live in curriculum-content.ts, loaded with the path page. */

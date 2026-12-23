@@ -1,25 +1,19 @@
-import { Component, lazy, Suspense, use, useEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import { lazy, Suspense, use, useEffect, useRef, useState } from 'react';
 import {
-  Layers,
-  ArrowDownToLine,
   ArrowLeft,
   ArrowRight,
-  ArrowUpFromLine,
   AudioLines,
   BookOpen,
   Check,
   ChevronRight,
   CircleHelp,
   Clock3,
-  Flame,
-  Globe2,
   Compass,
+  Globe2,
   Guitar,
   Headphones,
   LayoutDashboard,
   Menu,
-  Mic,
   Music2,
   Piano,
   Play,
@@ -43,118 +37,43 @@ import {
   findCourse,
   findLesson,
   lessonCourse,
-  loadLesson,
   loadLessonIntros,
-  loadSources,
   preloadLesson,
 } from './course-index';
 import type { CourseMeta } from './course-meta';
-import type { QuizItem, Track } from './data';
-import { localDate, mergeProgress, streak, validateProgress } from './progress';
-import { recordMistake, reviewQuestionId } from './review';
+import type { Track } from './data';
+import { localDate, streak } from './progress';
 import { BrandMark, CourseArt } from './Art';
 import { LearningProvider } from './state';
 import { CatalogPager } from './CatalogPager';
 import { useCatalogPage } from './useCatalogPage';
 import { InstrumentImage } from './InstrumentImage';
 import { instrumentImages } from './instrument-images';
-import { useLearning, useStudyClock } from './learning';
+import { useLearning } from './learning';
 import { Dialog } from './Dialog';
+import { LoadBoundary, loading } from './LoadBoundary';
 import {
-  corePortfolioPath,
   findLine,
   isGradedInstrument,
-  lessonPlace,
   nextStep,
-  publishedLessons,
   reviewSchedule,
-  skillProgress,
   stageLabel,
   stagePassed,
-  stages,
-  stageUnlocked,
   stepPath,
-  testFor,
 } from './curriculum';
 import type { NextStep } from './curriculum';
 
-// Pages and interactive tools load on demand so the first screen only ships the shell and course data.
-const PianoTool = lazy(() => import('./Tools').then(m => ({ default: m.PianoTool })));
-const GuitarTool = lazy(() => import('./Tools').then(m => ({ default: m.GuitarTool })));
-const EarTool = lazy(() => import('./Tools').then(m => ({ default: m.EarTool })));
-const RhythmTool = lazy(() => import('./Tools').then(m => ({ default: m.RhythmTool })));
-const TheoryPlayer = lazy(() => import('./Tools').then(m => ({ default: m.TheoryPlayer })));
-const DrumTool = lazy(() => import('./InstrumentTools').then(m => ({ default: m.DrumTool })));
-const DrumExamplePlayer = lazy(() => import('./InstrumentTools').then(m => ({ default: m.DrumExamplePlayer })));
-const InstrumentPractice = lazy(() => import('./InstrumentTools').then(m => ({ default: m.InstrumentPractice })));
-const InstrumentTool = lazy(() => import('./InstrumentTools').then(m => ({ default: m.InstrumentTool })));
-const DiscoveryActivity = lazy(() => import('./Traditional').then(m => ({ default: m.DiscoveryActivity })));
+// Pages and interactive tools load on demand so the first screen only ships the shell and course index.
 const TraditionalPage = lazy(() => import('./Traditional').then(m => ({ default: m.TraditionalPage })));
 const WorldPage = lazy(() => import('./World').then(m => ({ default: m.WorldPage })));
 const InstrumentChooser = lazy(() => import('./InstrumentChooser').then(m => ({ default: m.InstrumentChooser })));
 const InstrumentCharacter = lazy(() => import('./InstrumentChooser').then(m => ({ default: m.InstrumentCharacter })));
 const PathPage = lazy(() => import('./Path').then(m => ({ default: m.PathPage })));
+const PracticePage = lazy(() => import('./PracticePage').then(m => ({ default: m.PracticePage })));
+const ProgressPage = lazy(() => import('./ProgressPage').then(m => ({ default: m.ProgressPage })));
+const LessonReader = lazy(() => import('./LessonReader').then(m => ({ default: m.LessonReader })));
 const ReviewPage = lazy(() => import('./ReviewPage').then(m => ({ default: m.ReviewPage })));
 const InstrumentFigure = lazy(() => import('./InstrumentFigure').then(m => ({ default: m.InstrumentFigure })));
-const JianpuWidget = lazy(() => import('./LessonWidgets').then(m => ({ default: m.JianpuWidget })));
-const ListenWidget = lazy(() => import('./LessonWidgets').then(m => ({ default: m.ListenWidget })));
-const QuestionSound = lazy(() => import('./LessonWidgets').then(m => ({ default: m.QuestionSound })));
-const PlayCheck = lazy(() => import('./LessonWidgets').then(m => ({ default: m.PlayCheck })));
-const SightReading = lazy(() => import('./LessonWidgets').then(m => ({ default: m.SightReading })));
-const TabWidget = lazy(() => import('./LessonWidgets').then(m => ({ default: m.TabWidget })));
-const PitchWidget = lazy(() => import('./LessonWidgets').then(m => ({ default: m.PitchWidget })));
-const RecordWidget = lazy(() => import('./LessonWidgets').then(m => ({ default: m.RecordWidget })));
-const DictationWidget = lazy(() => import('./LessonWidgets').then(m => ({ default: m.DictationWidget })));
-const ProgressionWidget = lazy(() => import('./LessonWidgets').then(m => ({ default: m.ProgressionWidget })));
-const ChoraleWidget = lazy(() => import('./LessonWidgets').then(m => ({ default: m.ChoraleWidget })));
-const CircleOfFifthsWidget = lazy(() => import('./LessonWidgets').then(m => ({ default: m.CircleOfFifthsWidget })));
-const loading = (
-  <div className="lazy-loading" role="status">
-    正在加载…
-  </div>
-);
-
-// Shows a retry message instead of a blank app when an on-demand page file cannot be loaded
-// (offline, or a file removed by a newer deploy that the one-time reload in main.tsx could not fix).
-class LoadBoundary extends Component<
-  { children: ReactNode; resetKey: string; className?: string },
-  { failed: boolean }
-> {
-  state = { failed: false };
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-  componentDidUpdate(previous: { resetKey: string }) {
-    if (this.state.failed && previous.resetKey !== this.props.resetKey) this.setState({ failed: false });
-  }
-  render() {
-    const className = `lazy-loading ${this.props.className ?? ''}`;
-    if (!this.state.failed)
-      return (
-        <Suspense
-          fallback={
-            this.props.className ? (
-              <div className={className} role="status">
-                正在打开课程…
-              </div>
-            ) : (
-              loading
-            )
-          }
-        >
-          {this.props.children}
-        </Suspense>
-      );
-    return (
-      <div className={className} role="alert">
-        <p>这部分内容没有加载成功，可能是网络中断或网站刚更新。</p>
-        <button className="button outline small" onClick={() => window.location.reload()}>
-          刷新页面
-        </button>
-      </div>
-    );
-  }
-}
 
 const trackIcons: Partial<Record<Track, LucideIcon>> = {
   theory: BookOpen,
@@ -170,6 +89,7 @@ const trackIcons: Partial<Record<Track, LucideIcon>> = {
   guzheng: AudioLines,
   erhu: Music2,
 };
+
 const navItems = [
   { id: 'overview', title: '学习概览', icon: LayoutDashboard },
   { id: 'path', title: '学习路线', icon: Route },
@@ -181,6 +101,7 @@ const navItems = [
   { id: 'review', title: '错题复习', icon: RotateCcw },
   { id: 'progress', title: '学习记录', icon: TrendingUp },
 ];
+
 function useRoute() {
   const [route, setRoute] = useState(() => window.location.hash.slice(1) || '/overview');
   useEffect(() => {
@@ -221,6 +142,7 @@ function GoalRing({ percent, small = false }: { percent: number; small?: boolean
     </div>
   );
 }
+
 function CourseCard({ course, onOpen }: { course: CourseMeta; onOpen: () => void }) {
   const { progress } = useLearning();
   const count = course.lessons.filter(lesson => progress.completed.includes(lesson.id)).length;
@@ -332,6 +254,40 @@ function Overview({ go, onSettings }: { go: Go; onSettings: () => void }) {
           今天也为自己留一点音乐时间
         </span>
       </div>
+      {progress.completed.length === 0 && !progress.instrument && (
+        <section className="starter-strip" aria-label="零基础三步上手">
+          <div className="starter-strip-head">
+            <span className="eyebrow">NEW HERE · 3 STEPS TO START</span>
+            <h2>第一次来？零基础按这 3 步就能轻松上手</h2>
+          </div>
+          <div className="starter-steps">
+            <button onClick={() => go('/choose')}>
+              <span>01</span>
+              <div>
+                <strong>30 秒选一件适合的乐器</strong>
+                <small>按是否怕吵、预算空间和喜好挑出最适合起步的乐器</small>
+              </div>
+              <ArrowRight size={15} />
+            </button>
+            <button onClick={() => go('/lesson/rh0-01')}>
+              <span>02</span>
+              <div>
+                <strong>开始 10 分钟 L0 第一课</strong>
+                <small>不用懂任何乐理，先从听见拍子和音高开始</small>
+              </div>
+              <ArrowRight size={15} />
+            </button>
+            <button onClick={() => go('/practice/compose')}>
+              <span>03</span>
+              <div>
+                <strong>试试写下第一段旋律</strong>
+                <small>点选音符即可听见声音、生成五线谱并导出乐谱</small>
+              </div>
+              <ArrowRight size={15} />
+            </button>
+          </div>
+        </section>
+      )}
       <div className="hero-grid">
         <section className="hero-card">
           <div className="hero-copy">
@@ -467,12 +423,20 @@ function Overview({ go, onSettings }: { go: Go; onSettings: () => void }) {
         <div className="quick-tools">
           {[
             {
-              id: 'ear',
-              title: '听音小练习',
-              desc: '用耳朵，发现音符之间的关系',
-              icon: Headphones,
+              id: 'repertoire',
+              title: '完整曲目慢练',
+              desc: '挑一首经典曲，慢速并循环攻克难点小节',
+              icon: Music2,
+              color: 'sage',
+              tag: 'A–B 循环练曲',
+            },
+            {
+              id: 'compose',
+              title: '简谱写谱台',
+              desc: '点选音符与和弦，自动生成五线谱并导出',
+              icon: Sparkles,
               color: 'peach',
-              tag: '专注听一听',
+              tag: '写第一段旋律',
             },
             {
               id: 'piano',
@@ -481,14 +445,6 @@ function Overview({ go, onSettings }: { go: Go; onSettings: () => void }) {
               icon: Piano,
               color: 'lavender',
               tag: '随心弹一弹',
-            },
-            {
-              id: 'rhythm',
-              title: '找到你的节拍',
-              desc: '慢慢来，让每一拍都稳稳落下',
-              icon: AudioLines,
-              color: 'sage',
-              tag: '跟着拍一拍',
             },
           ].map(tool => (
             <button key={tool.id} className="quick-tool" onClick={() => go(`/practice/${tool.id}`)}>
@@ -755,649 +711,6 @@ function CoursesPage({
         </button>
       </div>
     </>
-  );
-}
-
-const practiceTabs = [
-  { id: 'piano', title: '虚拟钢琴', icon: Piano },
-  { id: 'guitar', title: '吉他指板', icon: Guitar },
-  { id: 'ear', title: '音程听辨', icon: Headphones },
-  { id: 'rhythm', title: '节拍器', icon: AudioLines },
-  { id: 'sing', title: '跟唱音阶', icon: Music2 },
-  { id: 'sight', title: '视奏练习', icon: BookOpen },
-  { id: 'tuner', title: '音准与调音', icon: Mic },
-  { id: 'dictation', title: '听写练习', icon: Headphones },
-  { id: 'chorale', title: '四部和声', icon: Layers },
-  { id: 'instruments', title: '乐器参考音', icon: Music2 },
-  { id: 'drums', title: '八步鼓机', icon: AudioLines },
-];
-function PracticePage({ go, tool }: { go: Go; tool: string }) {
-  const selected = practiceTabs.some(tab => tab.id === tool) ? tool : 'piano';
-  return (
-    <>
-      <div className="page-intro">
-        <div>
-          <span className="eyebrow">A LITTLE PRACTICE, EVERY DAY</span>
-          <h1>这里，只有你和音乐。</h1>
-          <p>不赶进度，不怕出错。在声音里，找到自己的节奏。</p>
-        </div>
-        <span className="pill">
-          <span className="status-dot" />
-          随时开始
-        </span>
-      </div>
-      <div className="practice-tabs">
-        {practiceTabs.map(tab => (
-          <button
-            key={tab.id}
-            className={tab.id === selected ? 'active' : ''}
-            onClick={() => go(`/practice/${tab.id}`)}
-          >
-            <tab.icon size={18} />
-            {tab.title}
-          </button>
-        ))}
-      </div>
-      <section className="practice-panel" key={selected}>
-        {selected === 'piano' ? (
-          <PianoTool />
-        ) : selected === 'guitar' ? (
-          <GuitarTool />
-        ) : selected === 'ear' ? (
-          <EarTool />
-        ) : selected === 'rhythm' ? (
-          <RhythmTool />
-        ) : selected === 'instruments' ? (
-          <InstrumentPractice />
-        ) : selected === 'drums' ? (
-          <DrumTool />
-        ) : selected === 'chorale' ? (
-          <>
-            <div className="tool-heading">
-              <div>
-                <span className="eyebrow">FOUR-PART WRITING</span>
-                <h2>写四部和声，自动检查</h2>
-              </div>
-            </div>
-            <ChoraleWidget
-              task={{
-                title: 'C 大调 I–IV–V–I：为低音配上三个上方声部',
-                labels: ['I', 'IV', 'V', 'I'],
-                given: [
-                  ['', '', '', ''],
-                  ['', '', '', ''],
-                  ['', '', '', ''],
-                  ['C3', 'F2', 'G2', 'C3'],
-                ],
-                solution: [
-                  ['E4', 'F4', 'D4', 'C4'],
-                  ['C4', 'C4', 'B3', 'C4'],
-                  ['G3', 'A3', 'G3', 'E3'],
-                  ['C3', 'F2', 'G2', 'C3'],
-                ],
-              }}
-            />
-          </>
-        ) : selected === 'dictation' ? (
-          <>
-            <div className="tool-heading">
-              <div>
-                <span className="eyebrow">HEAR IT, WRITE IT</span>
-                <h2>听一遍，写下来</h2>
-              </div>
-            </div>
-            <DictationWidget task={{ kind: 'rhythm', cells: ['q', 'ee', 'ssss', 'es', 'r', 'hold'] }} />
-            <DictationWidget task={{ kind: 'melody', range: [-3, 5] }} />
-            <ProgressionWidget task={{ pool: ['I', 'ii', 'IV', 'V', 'vi'] }} />
-            <CircleOfFifthsWidget />
-          </>
-        ) : selected === 'tuner' ? (
-          <>
-            <div className="tool-heading">
-              <div>
-                <span className="eyebrow">HOW IN TUNE AM I?</span>
-                <h2>唱一个音，或者拨一根弦</h2>
-              </div>
-            </div>
-            <PitchWidget task={{ title: '音准与调音', note: '可以用来检查唱的长音，也可以给吉他、古筝逐弦调音。' }} />
-          </>
-        ) : selected === 'sight' ? (
-          <>
-            <div className="tool-heading">
-              <div>
-                <span className="eyebrow">READ, THEN PLAY</span>
-                <h2>每天读几条新旋律</h2>
-              </div>
-            </div>
-            <SightReading choose />
-          </>
-        ) : (
-          <>
-            <div className="tool-heading">
-              <div>
-                <span className="eyebrow">LET YOUR VOICE FIND THE NOTES</span>
-                <h2>先听一个音，再轻轻唱出来</h2>
-              </div>
-            </div>
-            <TheoryPlayer type="sing" />
-          </>
-        )}
-      </section>
-      <div className="practice-bottom">
-        <Volume2 size={18} />
-        <p>声音只会在你点击后播放。建议从较小音量开始，用舒服的节奏练习。</p>
-      </div>
-    </>
-  );
-}
-
-function ProgressPage({ go }: { go: Go }) {
-  const { progress, update, notify } = useLearning();
-  const fileInput = useRef<HTMLInputElement>(null);
-  const [routeScope, setRouteScope] = useState<'active' | 'all'>('active');
-  const [routePage, setRoutePage] = useCatalogPage([routeScope]);
-  const total = Object.values(progress.days).reduce(
-    (sum, day) => ({ seconds: sum.seconds + day.seconds, exercises: sum.exercises + day.exercises }),
-    { seconds: 0, exercises: 0 },
-  );
-  const skills = skillProgress(progress);
-  const completedSet = new Set(progress.completed);
-  const activeCourses = courses.filter(
-    course =>
-      course.id === 'theory' ||
-      course.id === 'ear' ||
-      isGradedInstrument(course.id) ||
-      course.lessons.some(lesson => completedSet.has(lesson.id)),
-  );
-  const visibleCourses = routeScope === 'active' ? activeCourses : courses;
-  const routePages = Math.max(1, Math.ceil(visibleCourses.length / 18));
-  const currentRoutePage = Math.min(routePage, routePages);
-  const pagedCourses =
-    routeScope === 'active' ? visibleCourses : visibleCourses.slice((currentRoutePage - 1) * 18, currentRoutePage * 18);
-  const dates = Array.from({ length: 35 }, (_, index) => {
-    const date = new Date();
-    date.setHours(12, 0, 0, 0);
-    date.setDate(date.getDate() - 34 + index);
-    return localDate(date);
-  });
-  const active = dates.filter(date => {
-    const day = progress.days[date];
-    return day && (day.seconds > 0 || day.lessons > 0 || day.exercises > 0);
-  }).length;
-  function exportProgress() {
-    const blob = new Blob([JSON.stringify(progress, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `音序学习记录-${localDate()}.json`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    notify('学习记录已导出。换设备时可以在这里导入。');
-  }
-  async function importProgress(file?: File) {
-    if (!file) return;
-    try {
-      if (file.size > 1024 * 1024) throw new Error('请选择小于 1 MB 的学习记录文件。');
-      const imported = validateProgress(JSON.parse(await file.text()));
-      update(current => mergeProgress(current, imported, id => !!findLesson(id)));
-      notify('备份已合并，现有记录已保留。');
-    } catch (error) {
-      notify(error instanceof Error ? error.message : '无法读取这份记录，请选择音序导出的 JSON 文件。');
-    }
-    if (fileInput.current) fileInput.current.value = '';
-  }
-  return (
-    <>
-      <div className="page-intro">
-        <div>
-          <span className="eyebrow">EVERY LITTLE STEP COUNTS</span>
-          <h1>音乐，记得你的每一步。</h1>
-          <p>进步不必很大，只要比昨天更靠近一点。</p>
-        </div>
-        <div className="export-actions">
-          <button className="button subtle small" onClick={() => fileInput.current?.click()}>
-            <ArrowUpFromLine size={15} />
-            导入备份
-          </button>
-          <button className="button outline small" onClick={exportProgress}>
-            <ArrowDownToLine size={15} />
-            导出记录
-          </button>
-          <input
-            className="sr-only"
-            ref={fileInput}
-            aria-label="导入学习记录文件"
-            type="file"
-            accept="application/json,.json"
-            onChange={event => importProgress(event.target.files?.[0])}
-          />
-        </div>
-      </div>
-      <div className="stats-grid">
-        {[
-          {
-            title: '已完成课程',
-            value: `${progress.completed.filter(id => !!findLesson(id)).length}`,
-            unit: `/ ${allLessons.length} 节`,
-            icon: BookOpen,
-          },
-          { title: '累计学习时间', value: (total.seconds / 60).toFixed(1), unit: '分钟', icon: Clock3 },
-          { title: '已完成练习', value: `${total.exercises}`, unit: '次', icon: Target },
-          { title: '连续学习', value: `${streak(progress)}`, unit: '天', icon: Flame },
-        ].map(item => (
-          <section className="stat-card" key={item.title}>
-            <span>
-              <item.icon size={18} />
-              {item.title}
-            </span>
-            <strong>
-              {item.value}
-              <small>{item.unit}</small>
-            </strong>
-          </section>
-        ))}
-      </div>
-      <section className="progress-section">
-        <div className="section-title">
-          <div>
-            <h2>把热爱，留在日常里</h2>
-            <p>最近 35 天，你有 {active} 天与音乐相伴。</p>
-          </div>
-          <span className="pill">学习足迹</span>
-        </div>
-        <div className="heatmap">
-          {dates.map(date => {
-            const log = progress.days[date];
-            const amount = log ? log.seconds + (log.lessons + log.exercises) * 15 : 0;
-            return (
-              <div
-                key={date}
-                className={`heat-day level-${amount === 0 ? 0 : amount < 120 ? 1 : amount < 600 ? 2 : 3}`}
-                title={`${date}：${((log?.seconds ?? 0) / 60).toFixed(1)} 分钟，${log?.lessons ?? 0} 节课，${log?.exercises ?? 0} 次练习`}
-              >
-                <span>{Number(date.slice(-2))}</span>
-              </div>
-            );
-          })}
-        </div>
-        <div className="heatmap-labels">
-          <span>
-            {dates[0]} — {dates[34]}
-          </span>
-          <span>
-            少<i className="level-0" />
-            <i className="level-1" />
-            <i className="level-2" />
-            <i className="level-3" />多
-          </span>
-        </div>
-      </section>
-      <section className="section-block">
-        <div className="section-title">
-          <div>
-            <h2>七条能力轴进度</h2>
-            <p>
-              统计音乐素养主线各能力模块完成度
-              {progress.instrument && isGradedInstrument(progress.instrument)
-                ? `，“演奏”已计入你的乐器（${findLine(progress.instrument)!.name}）`
-                : '；在学习路线设好“我的乐器”后，“演奏”将一并计入该乐器线'}
-              。
-            </p>
-          </div>
-          <button className="text-button" onClick={() => go('/path')}>
-            查看学习路线
-            <ArrowRight size={15} />
-          </button>
-        </div>
-        <div className="skill-grid">
-          {skills.map(item => {
-            const percent = item.total ? Math.round((item.done / item.total) * 100) : 0;
-            return (
-              <div className="skill-card" key={item.skill}>
-                <div className="skill-card-head">
-                  <strong>{item.name}</strong>
-                  <span>
-                    {item.done} / {item.total} 节 · {percent}%
-                  </span>
-                </div>
-                <span className="course-progress">
-                  <span style={{ width: `${percent}%` }} />
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-      <section className="section-block">
-        <div className="section-title">
-          <div>
-            <h2>你的学习路线</h2>
-            <p>每完成一课，都为下一段旋律铺好路。</p>
-          </div>
-          <div className="segmented" role="group" aria-label="路线显示范围">
-            <button className={routeScope === 'active' ? 'selected' : ''} onClick={() => setRouteScope('active')}>
-              分级与已学 ({activeCourses.length})
-            </button>
-            <button className={routeScope === 'all' ? 'selected' : ''} onClick={() => setRouteScope('all')}>
-              全部路线 ({courses.length})
-            </button>
-          </div>
-        </div>
-        <div className="route-progress-list">
-          {pagedCourses.map(course => {
-            const count = course.lessons.filter(lesson => completedSet.has(lesson.id)).length;
-            const Icon = trackIcons[course.id] ?? Music2;
-            const graded = isGradedInstrument(course.id);
-            return (
-              <button key={course.id} onClick={() => go(graded ? `/path/${course.id}` : `/courses/${course.id}`)}>
-                <span className={`tool-icon ${course.color}`}>
-                  <Icon size={22} />
-                </span>
-                <span className="route-progress-copy">
-                  <strong>{course.title}</strong>
-                  <span className="course-progress">
-                    <span style={{ width: `${Math.round((count / course.lessons.length) * 100)}%` }} />
-                  </span>
-                </span>
-                <span>
-                  {count} / {course.lessons.length} 节
-                </span>
-                <ChevronRight size={18} />
-              </button>
-            );
-          })}
-        </div>
-        {routeScope === 'all' && (
-          <CatalogPager
-            page={currentRoutePage}
-            pages={routePages}
-            onChange={value => {
-              setRoutePage(value);
-              window.scrollTo({ top: 0, behavior: 'instant' });
-            }}
-          />
-        )}
-      </section>
-      <div className="gentle-tip">
-        <ArrowDownToLine size={21} />
-        <div>
-          <strong>让学习记录，跟着你走</strong>
-          <p>当前进度保存在这个浏览器中。清理浏览器数据或换设备之前，记得导出备份；导入会合并现有记录。</p>
-        </div>
-      </div>
-    </>
-  );
-}
-
-function QuizBlock({
-  questions,
-  answers,
-  reviewEnabled,
-  onChoose,
-}: {
-  questions: QuizItem[];
-  answers: (number | null)[];
-  reviewEnabled: boolean;
-  onChoose: (question: number, option: number) => void;
-}) {
-  return (
-    <section className="lesson-quiz">
-      <span className="eyebrow">A LITTLE CHECK-IN</span>
-      <h2>{questions.length > 1 ? `理解了吗？试着回答这 ${questions.length} 个问题` : '理解了吗？试着回答一下'}</h2>
-      {questions.map((item, q) => {
-        const answer = answers[q];
-        const correct = answer === item.answer;
-        return (
-          <div className="quiz-item" key={item.question}>
-            <p>
-              {questions.length > 1 && <span className="quiz-number">{q + 1}</span>}
-              {item.question}
-            </p>
-            {item.listen && <QuestionSound seq={item.listen} />}
-            <div className="quiz-options">
-              {item.options.map((option, i) => (
-                <button
-                  className={answer === i ? (correct ? 'correct' : 'incorrect') : ''}
-                  key={option}
-                  onClick={() => onChoose(q, i)}
-                  disabled={correct}
-                >
-                  <span>{String.fromCharCode(65 + i)}</span>
-                  {option}
-                  {answer === i && correct && <Check size={16} />}
-                </button>
-              ))}
-            </div>
-            {answer !== null && (
-              <div className={`quiz-feedback ${correct ? 'success' : 'retry'}`} role="status">
-                <strong>{correct ? '答对了！' : '再想一想，可以重新选择。'}</strong>
-                {correct && <p>{item.explanation}</p>}
-                {!correct && reviewEnabled && <p>已加入错题复习，明天可以再练。</p>}
-              </div>
-            )}
-          </div>
-        );
-      })}
-    </section>
-  );
-}
-
-/** Reading links of the lesson's course, from a small module loaded on demand. */
-function LessonSources({ courseId }: { courseId: string }) {
-  const list = use(loadSources()).courseSources[courseId];
-  if (!list?.length) return null;
-  return (
-    <section className="lesson-sources" aria-label="延伸阅读">
-      {list.map(source => (
-        <a key={source.url} href={source.url} target="_blank" rel="noreferrer">
-          <BookOpen size={12} />
-          {source.title}
-          <span aria-hidden="true"> ↗</span>
-        </a>
-      ))}
-    </section>
-  );
-}
-
-function LessonReader({ id, go }: { id: string; go: Go }) {
-  const { progress, complete, notify, update } = useLearning();
-  const lesson = use(loadLesson(id));
-  const questions = [lesson.quiz, ...(lesson.more ?? [])];
-  const [answers, setAnswers] = useState<(number | null)[]>(() => questions.map(() => null));
-  const [activityRecorded, setActivityRecorded] = useState(false);
-  const solved = answers.every((value, i) => value === questions[i].answer);
-  const course = lessonCourse(lesson.id)!;
-  const place = lessonPlace(lesson.id);
-  const core = place?.line === 'core' ? place : undefined;
-  const graded = place;
-  const gradedLine = graded ? findLine(graded.line)! : undefined;
-  const reviewEnabled = place !== undefined;
-  const sequence = graded
-    ? publishedLessons(graded.line, graded.stage).map(lessonId => findLesson(lessonId)!)
-    : course.lessons;
-  const index = sequence.findIndex(item => item.id === lesson.id);
-  const home = graded ? `/path/${graded.line}` : `/courses/${course.id}`;
-  const stageTest = core && testFor('core', core.stage);
-  const testPending = !!stageTest && !progress.passedTests.includes(stageTest.id);
-  const portfolioAvailable = core?.stage === 5 && stageUnlocked(progress, 'core', 5);
-  const activityPending = !!lesson.activity?.required && !activityRecorded && !progress.completed.includes(lesson.id);
-  const instrumentGraduation = place?.stage === 5 && place.line !== 'core' && !!lesson.activity?.required;
-  const activity = (
-    <DiscoveryActivity
-      lesson={lesson}
-      onRecord={lesson.activity?.required ? () => setActivityRecorded(true) : undefined}
-    />
-  );
-  useStudyClock(true);
-  function choose(questionIndex: number, option: number) {
-    const question = questions[questionIndex];
-    setAnswers(previous => previous.map((value, index) => (index === questionIndex ? option : value)));
-    if (reviewEnabled && option !== question.answer) {
-      const questionId = reviewQuestionId(lesson.id, question);
-      const now = new Date();
-      update(current => {
-        const review = recordMistake(current.review, questionId, localDate(now), now.toISOString());
-        return review === current.review ? current : { ...current, review };
-      });
-    }
-  }
-  function finish() {
-    complete(lesson.id);
-    notify('这一小步，已经记在你的音乐旅程里。');
-    const next = sequence[index + 1];
-    if (next) go(`/lesson/${next.id}`);
-    else if (stageTest && testPending) go(`/path/test/${stageTest.id}`);
-    else if (portfolioAvailable) go(corePortfolioPath);
-    else if (instrumentGraduation) go(`/path/${place.line}`);
-    else go(home);
-  }
-  return (
-    <Dialog title={lesson.title} onClose={() => go(home)} className="lesson-dialog">
-      <aside className={`reader-sidebar ${course.color}`}>
-        <span className="eyebrow">{graded ? `${gradedLine!.english} · L${graded.stage}` : course.english}</span>
-        <h3>
-          {graded
-            ? `${core ? '' : `${gradedLine!.name} · `}${stages[graded.stage].name} · ${stages[graded.stage].title}`
-            : course.title}
-        </h3>
-        <CourseArt track={course.id} />
-        <div className="reader-lesson-nav">
-          {sequence.map((item, i) => (
-            <button
-              key={item.id}
-              className={item.id === lesson.id ? 'current' : ''}
-              onClick={() => go(`/lesson/${item.id}`)}
-            >
-              <span>{progress.completed.includes(item.id) ? <Check size={14} /> : String(i + 1).padStart(2, '0')}</span>
-              {item.title}
-            </button>
-          ))}
-        </div>
-        <span className="reader-sidebar-foot">一步一步，就会听见不同。</span>
-      </aside>
-      <article className="lesson-article">
-        <LoadBoundary resetKey={lesson.id}>
-          <div className="reader-breadcrumb">
-            {graded ? `${core ? '主线' : gradedLine!.name} · ${stageLabel(graded.stage)}` : course.tag}
-            <ChevronRight size={12} />第 {index + 1} / {sequence.length} 课
-          </div>
-          <h1>{lesson.title}</h1>
-          <div className="article-meta">
-            <span>
-              <Clock3 size={14} />
-              建议 {lesson.minutes} 分钟
-            </span>
-            {place && (
-              <span>
-                {findLine(place.line)!.name} · {stageLabel(place.stage)}
-              </span>
-            )}
-            <span>
-              {progress.completed.includes(lesson.id) ? '已完成 · 复习中' : place ? '学习路线课程' : '零基础入门'}
-            </span>
-          </div>
-          <p className="lesson-intro">{lesson.intro}</p>
-          {instrumentImages[course.id] && (
-            <Suspense fallback={<InstrumentImage track={course.id} />}>
-              <InstrumentFigure track={course.id} />
-            </Suspense>
-          )}
-          {lesson.sections.map(section => (
-            <section className="article-section" key={section.title}>
-              <h2>{section.title}</h2>
-              <p>{section.body}</p>
-            </section>
-          ))}
-          <section className="lesson-interactive">
-            <div className="interactive-label">
-              <Volume2 size={15} />
-              现在，亲手试一试
-            </div>
-            {lesson.drum && <DrumExamplePlayer example={lesson.drum} />}
-            {lesson.widget === 'discovery' ? (
-              activity
-            ) : lesson.widget === 'jianpu' ? (
-              <JianpuWidget examples={lesson.jianpu ?? []} />
-            ) : lesson.widget === 'listen' ? (
-              <ListenWidget clips={lesson.listen ?? []} />
-            ) : lesson.widget === 'play' ? (
-              <PlayCheck targets={lesson.play ?? []} />
-            ) : lesson.widget === 'sight' ? (
-              <SightReading options={lesson.sight} />
-            ) : lesson.widget === 'tab' ? (
-              <TabWidget examples={lesson.tab ?? []} />
-            ) : lesson.widget === 'progression' ? (
-              <ProgressionWidget task={lesson.progression ?? {}} />
-            ) : lesson.widget === 'chorale' ? (
-              <ChoraleWidget task={lesson.chorale!} />
-            ) : lesson.widget === 'circle' ? (
-              <CircleOfFifthsWidget />
-            ) : lesson.widget === 'dictation' ? (
-              <DictationWidget task={lesson.dictation ?? { kind: 'rhythm' }} />
-            ) : lesson.widget === 'pitch' ? (
-              <PitchWidget task={lesson.pitch ?? { title: '音准' }} />
-            ) : lesson.widget === 'record' ? (
-              <RecordWidget task={lesson.record ?? { title: '录音回放', prompt: '录下来，再听一遍。' }} />
-            ) : lesson.widget === 'piano' ? (
-              <PianoTool compact />
-            ) : lesson.widget === 'guitar' ? (
-              <GuitarTool compact chords={lesson.chords} />
-            ) : lesson.widget === 'interval' ? (
-              <EarTool compact pool={lesson.intervals} mixed={lesson.intervalsMixed} />
-            ) : lesson.widget === 'rhythm' ? (
-              <RhythmTool compact meter={lesson.meter} />
-            ) : lesson.widget === 'drums' ? (
-              lesson.drum ? null : (
-                <DrumTool />
-              )
-            ) : lesson.widget === 'instrument' ? (
-              <InstrumentTool track={course.id} />
-            ) : (
-              <TheoryPlayer type={lesson.widget} />
-            )}
-            {lesson.pitch && lesson.widget !== 'pitch' && <PitchWidget task={lesson.pitch} />}
-            {lesson.activity && lesson.widget !== 'discovery' && activity}
-          </section>
-          <div className="takeaway">
-            <Sparkles size={18} />
-            <div>
-              <strong>带走这一个小知识</strong>
-              <p>{lesson.takeaway}</p>
-            </div>
-          </div>
-          <Suspense fallback={null}>
-            <LessonSources courseId={course.id} />
-          </Suspense>
-          <QuizBlock questions={questions} answers={answers} reviewEnabled={reviewEnabled} onChoose={choose} />
-          <div className="lesson-actions">
-            <button className="text-button" onClick={() => go(index > 0 ? `/lesson/${sequence[index - 1].id}` : home)}>
-              <ArrowLeft size={15} />
-              {index > 0 ? '上一课' : graded ? '学习路线' : '课程目录'}
-            </button>
-            <button className="button primary" disabled={!solved || activityPending} onClick={finish}>
-              {index < sequence.length - 1
-                ? '完成本课，继续下一课'
-                : testPending
-                  ? '完成本课，去做阶段测验'
-                  : portfolioAvailable
-                    ? '完成本课，查看作品集'
-                    : instrumentGraduation
-                      ? '完成结业关卡，回到学习路线'
-                      : graded
-                        ? '完成本课，回到学习路线'
-                        : '完成这条入门路线'}
-              <ArrowRight size={16} />
-            </button>
-          </div>
-          {!solved && (
-            <p className="quiz-hint">
-              {lesson.more?.length ? '答对上方全部问题后，就可以完成这一课。' : '答对上方小问题后，就可以完成这一课。'}
-            </p>
-          )}
-          {activityPending && <p className="quiz-hint">请在上方勾选并记录录音自评。</p>}
-        </LoadBoundary>
-      </article>
-    </Dialog>
   );
 }
 

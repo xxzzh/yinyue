@@ -1,0 +1,19 @@
+{
+  "name": "音序 · 音乐学习空间",
+  "short_name": "音序",
+  "description": "系统学习乐理、视唱练耳与九条 L0–L5 分级乐器路线，探索 200 种中国与世界乐器。",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#f7f6f2",
+  "background_color": "#f7f6f2",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

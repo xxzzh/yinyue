@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useCatalogPage } from './useCatalogPage';
-import { ArrowRight, BookOpen, Check, Headphones, Music2, Scale, X } from 'lucide-react';
+import { ArrowRight, BookOpen, Check, Headphones, Music2, Play, Scale, Sparkles, Volume2, X } from 'lucide-react';
 import { courseFamilies, courses, findCourse } from './course-index';
 import type { CourseMeta } from './course-meta';
 import { courseSources } from './course-sources';
@@ -16,6 +16,10 @@ import {
 } from './instrument-selection';
 import { audioSamples } from './audio-samples';
 import { playingGuides } from './instrument-guides';
+import { playEvents } from './audio';
+import { parseSequence } from './jianpu';
+import { recommendInstruments } from './instrument-wizard';
+import type { WizardAnswers } from './instrument-wizard';
 import { useLearning } from './learning';
 
 function RealSound({ course }: { course: CourseMeta }) {
@@ -158,6 +162,176 @@ export function InstrumentCharacter({ course: meta }: { course: Pick<Course, 'id
   );
 }
 
+function QuickInstrumentWizard({ go, onCompare }: { go: (path: string) => void; onCompare: (ids: string[]) => void }) {
+  const { update, notify } = useLearning();
+  const [answers, setAnswers] = useState<WizardAnswers>({
+    noise: 'quiet',
+    goal: 'explore',
+    setup: 'portable',
+  });
+  const [previewing, setPreviewing] = useState('');
+  const stopRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopRef.current?.(), []);
+
+  const picks = recommendInstruments(answers, 3);
+
+  function playSample(id: string, seq: string, instrument: 'piano' | 'guitar' | 'wind') {
+    stopRef.current?.();
+    stopRef.current = null;
+    if (previewing === id) {
+      setPreviewing('');
+      return;
+    }
+    setPreviewing(id);
+    playEvents(parseSequence(seq), 88, {
+      instrument,
+      onStep: step => {
+        if (step < 0) {
+          setPreviewing('');
+          stopRef.current = null;
+        }
+      },
+    })
+      .then(stop => {
+        stopRef.current = stop;
+      })
+      .catch(() => {
+        setPreviewing('');
+        notify('暂时无法播放参考音，请检查浏览器声音权限。');
+      });
+  }
+
+  return (
+    <section className="wizard-card" aria-label="30 秒新手选琴向导">
+      <div className="wizard-head">
+        <div>
+          <span className="eyebrow">
+            <Sparkles size={12} /> 30-SECOND STARTER GUIDE
+          </span>
+          <h2>零基础不知道选哪件？答 3 个问题马上推荐</h2>
+          <p>按你的实际生活条件和喜好，从九条完整 L0–L5 分级路线里挑出最适合起步的三件。</p>
+        </div>
+        <button
+          className="text-button"
+          onClick={() => {
+            onCompare(picks.map(item => item.id));
+            document.getElementById('chooser-results')?.scrollIntoView({ behavior: 'smooth' });
+          }}
+        >
+          把这 3 件加入对比
+          <ArrowRight size={14} />
+        </button>
+      </div>
+      <div className="wizard-questions">
+        <div className="wizard-q">
+          <strong>1. 平常练习怕不怕吵？</strong>
+          <div className="wizard-options">
+            {(
+              [
+                ['quiet', '需要安静 / 戴耳机或轻声练'],
+                ['moderate', '白天正常音量没问题'],
+                ['any', '空间宽松，音量不限'],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                className={answers.noise === value ? 'selected' : ''}
+                onClick={() => setAnswers(prev => ({ ...prev, noise: value }))}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="wizard-q">
+          <strong>2. 最想用乐器做什么？</strong>
+          <div className="wizard-options">
+            {(
+              [
+                ['explore', '零基础先轻松起步'],
+                ['accompany', '弹唱 / 给喜欢的歌伴奏'],
+                ['melody', '独奏好听的旋律'],
+                ['rhythm', '玩节奏律动与合奏'],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                className={answers.goal === value ? 'selected' : ''}
+                onClick={() => setAnswers(prev => ({ ...prev, goal: value }))}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="wizard-q">
+          <strong>3. 摆放空间与预算预期？</strong>
+          <div className="wizard-options">
+            {(
+              [
+                ['zero', '先不买乐器也能立刻开始'],
+                ['portable', '小巧便携、随手拿起来练'],
+                ['home', '可以放家里固定练习'],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                className={answers.setup === value ? 'selected' : ''}
+                onClick={() => setAnswers(prev => ({ ...prev, setup: value }))}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="wizard-results">
+        {picks.map((pick, index) => (
+          <article className="wizard-pick" key={pick.id}>
+            <div className="wizard-pick-top">
+              <span className="wizard-rank">推荐 {index + 1}</span>
+              <h3>{pick.name}</h3>
+            </div>
+            <p className="wizard-tagline">{pick.tagline}</p>
+            <ul className="wizard-reasons">
+              {pick.reasons.map(reason => (
+                <li key={reason}>{reason}</li>
+              ))}
+            </ul>
+            <div className="wizard-pick-actions">
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => playSample(pick.id, pick.previewSeq, pick.previewInstrument)}
+              >
+                <Volume2 size={14} />
+                {previewing === pick.id ? '停止试听' : '听参考音句'}
+              </button>
+              <button
+                type="button"
+                className="button primary small"
+                onClick={() => {
+                  update(state => ({ ...state, instrument: pick.id }));
+                  go(`/lesson/${pick.firstLessonId}`);
+                }}
+              >
+                <Play size={13} />
+                设为我的乐器并试第一课
+              </button>
+            </div>
+          </article>
+        ))}
+      </div>
+      <p className="muted fineprint">
+        参考音句使用网页合成音色快速示意音域与风格，不替代实体乐器真声；点击“加入对比”可查看更详细的真实条件与外部真声资料。
+      </p>
+    </section>
+  );
+}
+
 export function InstrumentChooser({
   go,
   query,
@@ -224,7 +398,8 @@ export function InstrumentChooser({
           </span>
         </div>
       </section>
-      <details className="sound-explainer" open>
+      <QuickInstrumentWizard go={go} onCompare={ids => setComparison(ids.slice(0, 3))} />
+      <details className="sound-explainer">
         <summary>同样一个音，为什么乐器听起来不一样？</summary>
         <div>
           <article>

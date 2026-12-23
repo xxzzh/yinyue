@@ -143,19 +143,38 @@ export const measureBeats = (measure: JianpuNote[]) =>
 /** Beats per bar in quarter notes: 3/4 → 3, 6/8 → 3. */
 export const barBeats = (score: Jianpu) => (score.beats * 4) / score.beatType;
 
-/** Playback order with repeats expanded and tied notes merged. */
-export function jianpuEvents(score: Jianpu): MusicEvent[] {
+/** Playback order with repeats expanded and tied notes merged. Optional 1-based [fromBar, toBar] slices for A–B practice. */
+export function jianpuEvents(score: Jianpu, range?: [number, number]): MusicEvent[] {
   const order: number[] = [];
-  let repeatFrom = 0;
-  let repeated = false;
-  score.tokens.forEach((token, index) => {
-    if (token.kind === 'bar' && token.style === 'repeat-start') repeatFrom = order.length;
-    if (token.kind === 'note' || token.kind === 'rest') order.push(index);
-    if (token.kind === 'bar' && token.style === 'repeat-end' && !repeated) {
-      order.push(...order.slice(repeatFrom));
-      repeated = true;
-    }
-  });
+  if (range) {
+    const [from, to] = range;
+    let bar = 1;
+    let barHasItems = false;
+    score.tokens.forEach((token, index) => {
+      if (token.kind === 'bar') {
+        if (barHasItems) {
+          bar++;
+          barHasItems = false;
+        }
+        return;
+      }
+      if (token.kind === 'note' || token.kind === 'rest') {
+        barHasItems = true;
+        if (bar >= from && bar <= to) order.push(index);
+      }
+    });
+  } else {
+    let repeatFrom = 0;
+    let repeated = false;
+    score.tokens.forEach((token, index) => {
+      if (token.kind === 'bar' && token.style === 'repeat-start') repeatFrom = order.length;
+      if (token.kind === 'note' || token.kind === 'rest') order.push(index);
+      if (token.kind === 'bar' && token.style === 'repeat-end' && !repeated) {
+        order.push(...order.slice(repeatFrom));
+        repeated = true;
+      }
+    });
+  }
   const events: MusicEvent[] = [];
   let tied: MusicEvent | undefined;
   for (const index of order) {

@@ -5,6 +5,15 @@ import { lessonPlace, nextStep, publishedLessons, stagePassed, stageUnlocked, ST
 import { parseDrumScore } from '../src/drum-notation.ts';
 import { parseSequence } from '../src/jianpu.ts';
 import { freshProgress, mergeProgress } from '../src/progress.ts';
+import {
+  kalimbaKeys,
+  kalimbaTineInfo,
+  recorderDiagram,
+  recorderNotes,
+  ukuleleDefaultChords,
+  ukuleleShapes,
+  ukuleleVoicing,
+} from '../src/second-batch-guides.ts';
 import { secondBatchLines } from '../src/second-batch-order.ts';
 
 test('the second batch has full graded courses, retains old lesson IDs, and uses the existing unlock rules', () => {
@@ -108,5 +117,32 @@ test('second-batch lessons have multi-question checks with diverse, context-spec
       maxRepeated < totalQuestions * 0.25,
       `${line}: single distractor repeated ${maxRepeated}/${totalQuestions} times`,
     );
+  }
+});
+
+test('interactive diagram guides cover all second-batch chords, kalimba tines and recorder fingerings', () => {
+  assert.equal(kalimbaKeys.length, 17);
+  assert.equal(kalimbaTineInfo('C4').position, '中央');
+  assert.equal(kalimbaTineInfo('C4').length, 1);
+  assert.equal(kalimbaTineInfo('D4').position, '左1');
+  assert.equal(kalimbaTineInfo('E4').position, '右1');
+
+  for (const chord of ukuleleDefaultChords) {
+    assert.equal(ukuleleVoicing(chord).length, 4, chord);
+  }
+  assert.equal(recorderNotes.length, 14);
+  assert.equal(recorderDiagram('G5').thumb, 'closed');
+  assert.equal(recorderDiagram('D6').thumb, 'open');
+  assert.equal(recorderDiagram('E6').thumb, 'half');
+  assert.equal(recorderDiagram('E6').highRegister, true);
+
+  for (const lesson of findCourse('ukulele')!.lessons) {
+    for (const chord of lesson.ukuleleChords ?? []) assert.ok(chord in ukuleleShapes, `${lesson.id}: ${chord}`);
+  }
+  for (const lesson of findCourse('kalimba')!.lessons) {
+    for (const note of lesson.kalimbaNotes ?? []) assert.ok(kalimbaTineInfo(note).note === note, lesson.id);
+  }
+  for (const lesson of findCourse('recorder')!.lessons) {
+    for (const note of lesson.recorderNotes ?? []) assert.equal(recorderDiagram(note).note, note, lesson.id);
   }
 });

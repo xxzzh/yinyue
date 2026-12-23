@@ -9,6 +9,7 @@ import {
   nextStep,
   plannedSize,
   publishedLessons,
+  recommendedSkillFocus,
   skillProgress,
   STAGES,
   stageStatus,
@@ -159,6 +160,11 @@ test('stages unlock by test, placement or finished instrument lessons', () => {
     withPiano.find(item => item.skill === 'pf')!.total,
     withoutInstrument.find(item => item.skill === 'pf')!.total + 85,
   );
+  const initialFocus = recommendedSkillFocus(freshProgress());
+  assert.equal(initialFocus?.skill, 'rh');
+  assert.equal(initialFocus?.nextLesson, 'rh0-01');
+  const afterRhythm = recommendedSkillFocus(finish(freshProgress(), ['rh0-01', 'rh0-02', 'ear-3', 'rh0-04']));
+  assert.notEqual(afterRhythm?.skill, 'rh');
 });
 
 test('instrument L5 requires both L4 prerequisites and the final performance lesson', () => {

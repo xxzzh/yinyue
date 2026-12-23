@@ -68,10 +68,21 @@ export function parseTab(source: string): Tab {
 /** Sounding pitch of a string and fret in standard tuning. */
 export const tabPitch = (note: TabNote) => fretNote(6 - note.string, note.fret);
 
-export function tabEvents(tab: Tab): MusicEvent[] {
+/** Playback events; optional 1-based [fromBar, toBar] slices for A–B loop practice. */
+export function tabEvents(tab: Tab, range?: [number, number]): MusicEvent[] {
   const events: MusicEvent[] = [];
+  let bar = 1;
+  let barHasItems = false;
   tab.tokens.forEach((token, index) => {
-    if (token.kind === 'bar') return;
+    if (token.kind === 'bar') {
+      if (barHasItems) {
+        bar++;
+        barHasItems = false;
+      }
+      return;
+    }
+    barHasItems = true;
+    if (range && (bar < range[0] || bar > range[1])) return;
     events.push({
       notes: token.kind === 'note' ? token.notes.map(tabPitch) : [],
       beats: token.beats,
