@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   Cable,
@@ -45,7 +45,6 @@ import type { NoteReading } from './pitch';
 import { parseTab, tabBars, tabEvents } from './tab';
 import {
   jianpuEvents,
-  jianpuToMusicXml,
   measures,
   mergeParts,
   parseJianpu,
@@ -57,12 +56,12 @@ import {
 import type { Jianpu, JianpuNote, JianpuToken, MusicEvent, SightOptions } from './jianpu';
 import { playEvents, playNote } from './audio';
 import { createMidiConnection } from './midi';
-import { useLearning, useStudyClock } from './learning';
-import { ScorePreview } from './Tools';
+import { useLearning, useLearningActions, useStudyClock } from './learning';
+import { StaffSvg } from './StaffSvg';
 
 /** Starts and stops one playback at a time and reports the sounding event index. */
 function usePlayer() {
-  const { notify } = useLearning();
+  const { notify } = useLearningActions();
   const [playing, setPlaying] = useState<string | null>(null);
   const [step, setStep] = useState(-1);
   const stop = useRef<(() => void) | null>(null);
@@ -238,22 +237,35 @@ function JianpuCard({
   const [speedIndex, setSpeedIndex] = useState(0);
   const [click, setClick] = useState(false);
   const [loop, setLoop] = useState(false);
-  const score = parseJianpu(example.score);
-  const barCount = measures(score).length;
+  const score = useMemo(() => parseJianpu(example.score), [example.score]);
+  const barCount = useMemo(() => measures(score).length, [score]);
   const [loopFrom, setLoopFrom] = useState(1);
   const [loopTo, setLoopTo] = useState(barCount);
   const clampedFrom = Math.min(Math.max(1, loopFrom), Math.max(1, barCount));
   const clampedTo = Math.min(Math.max(clampedFrom, loopTo), Math.max(1, barCount));
-  const loopRange: [number, number] | undefined = loop && barCount > 1 ? [clampedFrom, clampedTo] : undefined;
+  const loopRange = useMemo<[number, number] | undefined>(
+    () => (loop && barCount > 1 ? [clampedFrom, clampedTo] : undefined),
+    [loop, barCount, clampedFrom, clampedTo],
+  );
   // A left-hand part shares the right hand's key and time signature unless it states its own.
-  const left = example.left
-    ? parseJianpu(
-        /^1=/.test(example.left) ? example.left : `1=${score.key} ${score.beats}/${score.beatType} ${example.left}`,
-      )
-    : undefined;
-  const events = shiftOctaves(
-    left ? mergeParts(jianpuEvents(score, loopRange), jianpuEvents(left, loopRange)) : jianpuEvents(score, loopRange),
-    example.playOctave,
+  const left = useMemo(
+    () =>
+      example.left
+        ? parseJianpu(
+            /^1=/.test(example.left) ? example.left : `1=${score.key} ${score.beats}/${score.beatType} ${example.left}`,
+          )
+        : undefined,
+    [example.left, score.key, score.beats, score.beatType],
+  );
+  const events = useMemo(
+    () =>
+      shiftOctaves(
+        left
+          ? mergeParts(jianpuEvents(score, loopRange), jianpuEvents(left, loopRange))
+          : jianpuEvents(score, loopRange),
+        example.playOctave,
+      ),
+    [score, left, loopRange, example.playOctave],
   );
   const view = example.view ?? 'jianpu';
   const playing = player.playing === id;
@@ -369,11 +381,20 @@ function JianpuCard({
           <JianpuLine score={score} active={activeFor()} marks={example.marks} loopRange={loopRange} />
         ))}
       {view !== 'jianpu' && (
-        <ScorePreview
-          xml={jianpuToMusicXml(score, '', { clef: example.clef, left, marks: example.marks })}
-          label={`${example.title}（五线谱）`}
-          fallback="请对照上方的简谱或直接播放。"
-        />
+        <div className="score-preview">
+          <StaffSvg
+            score={score}
+            left={left}
+            clef={example.clef}
+            marks={example.marks}
+            activeRight={activeFor(left ? 'right' : undefined)}
+            activeLeft={left ? activeFor('left') : -1}
+            loopRange={loopRange}
+            instrument={example.instrument}
+            playOctave={example.playOctave}
+            label={`${example.title}（五线谱）`}
+          />
+        </div>
       )}
       {example.note && <p className="muted jp-note-text">{example.note}</p>}
     </div>
@@ -514,7 +535,7 @@ function PlayCheckCard({
   id: string;
   player: ReturnType<typeof usePlayer>;
 }) {
-  const { exercise, notify } = useLearning();
+  const { exercise, notify } = useLearningActions();
   const score = parseJianpu(target.score);
   const events = jianpuEvents(score);
   // Notes with their start in beats, so rests count toward the gap before the next note.
@@ -678,7 +699,7 @@ const sightLevels: { id: string; title: string; options: SightOptions }[] = [
 /** Generates short melodies to read: staff first, the 简谱 answer and playback on request. */
 export function SightReading({ options, choose = false }: { options?: SightOptions; choose?: boolean }) {
   const player = usePlayer();
-  const { exercise } = useLearning();
+  const { exercise } = useLearningActions();
   const [seed, setSeed] = useState(() => Math.floor(Math.random() * 100000));
   const [reveal, setReveal] = useState(false);
   const [level, setLevel] = useState(sightLevels[0].id);
@@ -753,12 +774,15 @@ export function SightReading({ options, choose = false }: { options?: SightOptio
             </button>
           </div>
         </div>
-        <ScorePreview
-          key={source}
-          xml={jianpuToMusicXml(score)}
-          label="视奏练习（五线谱）"
-          fallback="请点“显示简谱”。"
-        />
+        <div className="score-preview">
+          <StaffSvg
+            score={score}
+            activeRight={active}
+            instrument={settings.instrument}
+            playOctave={settings.playOctave}
+            label="视奏练习（五线谱）"
+          />
+        </div>
         {reveal && <JianpuLine score={score} active={active} />}
       </div>
       <p className="muted fineprint">旋律由程序随机生成，以级进为主；点“下一条”计为一次练习。</p>
@@ -927,7 +951,7 @@ const showNote = (note: string) => note.replace('#', '♯');
  * holds each note in tune for a moment to move on. Sound is analysed on the page and never recorded or sent.
  */
 export function PitchWidget({ task }: { task: PitchTask }) {
-  const { exercise, notify } = useLearning();
+  const { exercise, notify } = useLearningActions();
   const targets = task.targets ?? [];
   const tolerance = task.tolerance ?? 25;
   const hold = task.hold ?? 1;
@@ -1287,7 +1311,7 @@ const degreeButtons = ['1', '2', '3', '4', '5', '6', '7'];
  * the learner builds the answer from beat patterns (rhythm) or scale degrees with the rhythm given (melody).
  */
 export function DictationWidget({ task }: { task: DictationTask }) {
-  const { exercise } = useLearning();
+  const { exercise } = useLearningActions();
   const player = usePlayer();
   const meter = task.meter ?? 4;
   const [seed, setSeed] = useState(() => Math.floor(Math.random() * 100000));
@@ -1504,7 +1528,7 @@ export function DictationWidget({ task }: { task: DictationTask }) {
  * each following chord by its Roman numeral. Single chords can be played for reference.
  */
 export function ProgressionWidget({ task }: { task: ProgressionTask }) {
-  const { exercise } = useLearning();
+  const { exercise } = useLearningActions();
   const player = usePlayer();
   const pool = task.pool ?? ['I', 'IV', 'V', 'vi'];
   const [seed, setSeed] = useState(() => Math.floor(Math.random() * 100000));
@@ -1719,7 +1743,7 @@ const normalizeNote = (value: string) => {
  * rules (voice-leading.ts); a chorale without errors counts as an exercise.
  */
 export function ChoraleWidget({ task }: { task: ChoraleTask }) {
-  const { exercise } = useLearning();
+  const { exercise } = useLearningActions();
   const player = usePlayer();
   const voices = task.voices === 'quartet' ? stringQuartet : satb;
   const columns = task.given[0].length;

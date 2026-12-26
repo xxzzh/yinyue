@@ -1,13 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
-import { Download, Eye, Play, Repeat, RotateCcw, Save, Square, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Download, Eye, Keyboard, Play, Repeat, RotateCcw, Save, Square, Trash2 } from 'lucide-react';
 import { playEvents } from './audio';
 import type { Voice } from './audio';
 import { buildComposerScore, composerTemplates as templates } from './composer-model';
 import type { BassChord, ComposerDraft, ComposerNote } from './composer-model';
 import { barBeats, jianpuEvents, jianpuToMusicXml, measureBeats, measures, mergeParts, parseJianpu } from './jianpu';
 import { JianpuLine } from './LessonWidgets';
-import { ScorePreview } from './Tools';
-import { useLearning, useStudyClock } from './learning';
+import { StaffSvg } from './StaffSvg';
+import { useLearningActions, useStudyClock } from './learning';
 
 const STORAGE_KEY = 'yinxu.composer.draft.v1';
 
@@ -45,7 +45,10 @@ function loadDraft(): ComposerDraft {
         key: parsed.key as ComposerDraft['key'],
         meter: parsed.meter as ComposerDraft['meter'],
         tempo: typeof parsed.tempo === 'number' ? Math.min(160, Math.max(48, parsed.tempo)) : 84,
-        instrument: parsed.instrument === 'guitar' || parsed.instrument === 'wind' ? parsed.instrument : 'piano',
+        instrument:
+          parsed.instrument === 'guitar' || parsed.instrument === 'wind' || parsed.instrument === 'kalimba'
+            ? parsed.instrument
+            : 'piano',
         notes: parsed.notes,
         bass: Array.isArray(parsed.bass) ? parsed.bass : [],
       };
@@ -56,9 +59,17 @@ function loadDraft(): ComposerDraft {
   return templates[0].draft;
 }
 
+const formatPill = (note: ComposerNote) => {
+  if (note.degree === '0') return `0(${note.beats})`;
+  const acc = note.accidental === '#' ? '♯' : note.accidental === 'b' ? '♭' : '';
+  const oct = note.octave > 0 ? '·' : note.octave < 0 ? '̣' : '';
+  return `${acc}${note.degree}${oct}`;
+};
+
 export function ComposerWidget() {
-  const { notify, exercise } = useLearning();
+  const { notify, exercise } = useLearningActions();
   const [draft, setDraft] = useState<ComposerDraft>(loadDraft);
+  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [octave, setOctave] = useState<-1 | 0 | 1>(0);
   const [accidental, setAccidental] = useState<'' | '#' | 'b'>('');
   const [beats, setBeats] = useState<ComposerNote['beats']>(1);
@@ -71,6 +82,8 @@ export function ComposerWidget() {
   const runRef = useRef(0);
   useStudyClock(playing);
 
+  const safeSelected = selectedIndex !== null && selectedIndex < draft.notes.length ? selectedIndex : null;
+
   useEffect(
     () => () => {
       runRef.current++;
@@ -79,18 +92,22 @@ export function ComposerWidget() {
     [],
   );
 
-  function halt() {
+  const halt = useCallback(() => {
     runRef.current++;
     stopRef.current?.();
     stopRef.current = null;
     setPlaying(false);
     setStep(-1);
-  }
+  }, []);
 
-  const built = buildComposerScore(draft);
-  const parsed = parseJianpu(built.score);
-  const parsedLeft = built.left ? parseJianpu(built.left) : undefined;
-  const events = parsedLeft ? mergeParts(jianpuEvents(parsed), jianpuEvents(parsedLeft)) : jianpuEvents(parsed);
+  const built = useMemo(() => buildComposerScore(draft), [draft]);
+  const parsed = useMemo(() => parseJianpu(built.score), [built.score]);
+  const parsedLeft = useMemo(() => (built.left ? parseJianpu(built.left) : undefined), [built.left]);
+  const events = useMemo(
+    () => (parsedLeft ? mergeParts(jianpuEvents(parsed), jianpuEvents(parsedLeft)) : jianpuEvents(parsed)),
+    [parsed, parsedLeft],
+  );
+
   const activeRight = (() => {
     if (!playing || step < 0) return -1;
     for (let i = step; i >= 0; i--) if (!parsedLeft || events[i]?.part === 'right') return events[i]?.token ?? -1;
@@ -102,35 +119,40 @@ export function ComposerWidget() {
     return -1;
   })();
 
-  const xml = (() => {
-    try {
-      const ok = measures(parsed).every(m => Math.abs(measureBeats(m) - barBeats(parsed)) < 1e-4);
-      if (!ok) return '';
-      return jianpuToMusicXml(parsed, draft.title || '音序习作', { left: parsedLeft });
-    } catch {
-      return '';
-    }
-  })();
+  const applyNote = useCallback(
+    (degree: string) => {
+      halt();
+      const usableBeats = beats > draft.meter ? (draft.meter === 2 ? 2 : 1) : beats;
+      const entry: ComposerNote = {
+        degree,
+        accidental: degree === '0' ? '' : accidental,
+        octave: degree === '0' ? 0 : octave,
+        beats: usableBeats,
+      };
+      if (safeSelected !== null) {
+        setDraft(previous => ({
+          ...previous,
+          notes: previous.notes.map((item, i) => (i === safeSelected ? entry : item)),
+        }));
+      } else {
+        setDraft(previous => ({ ...previous, notes: [...previous.notes, entry] }));
+      }
+      setAccidental('');
+    },
+    [halt, beats, draft.meter, accidental, octave, safeSelected],
+  );
 
-  function addNote(degree: string) {
+  const removeNote = useCallback(() => {
     halt();
-    const usableBeats = beats > draft.meter ? (draft.meter === 2 ? 2 : 1) : beats;
-    setDraft(previous => ({
-      ...previous,
-      notes: [
-        ...previous.notes,
-        {
-          degree,
-          accidental: degree === '0' ? '' : accidental,
-          octave: degree === '0' ? 0 : octave,
-          beats: usableBeats,
-        },
-      ],
-    }));
-    setAccidental('');
-  }
+    if (safeSelected !== null) {
+      setDraft(prev => ({ ...prev, notes: prev.notes.filter((_, i) => i !== safeSelected) }));
+      setSelectedIndex(prev => (prev !== null && prev > 0 ? prev - 1 : null));
+    } else {
+      setDraft(prev => ({ ...prev, notes: prev.notes.slice(0, -1) }));
+    }
+  }, [halt, safeSelected]);
 
-  function play() {
+  const togglePlay = useCallback(() => {
     if (playing) return halt();
     if (!draft.notes.length) {
       notify('先点几个音符写下旋律，再点击播放。');
@@ -160,6 +182,58 @@ export function ComposerWidget() {
         setPlaying(false);
         notify('播放失败，请检查浏览器的声音权限。');
       });
+  }, [playing, halt, draft.notes.length, draft.tempo, draft.instrument, events, click, loop, notify, exercise]);
+
+  // Direct keyboard entry: 1-7/0 to input notes, Backspace to delete, Left/Right to move selection, Space to play.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        (event.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]')
+      )
+        return;
+      if (/^[0-7]$/.test(event.key)) {
+        event.preventDefault();
+        applyNote(event.key);
+      } else if (event.key === 'Backspace') {
+        if (!draft.notes.length) return;
+        event.preventDefault();
+        removeNote();
+      } else if (event.key === ' ') {
+        event.preventDefault();
+        togglePlay();
+      } else if (event.key === 'ArrowLeft' && draft.notes.length) {
+        event.preventDefault();
+        setSelectedIndex(prev => (prev === null ? draft.notes.length - 1 : Math.max(0, prev - 1)));
+      } else if (event.key === 'ArrowRight' && draft.notes.length) {
+        event.preventDefault();
+        setSelectedIndex(prev => (prev === null || prev >= draft.notes.length - 1 ? null : prev + 1));
+      } else if (event.key === 'Escape' && safeSelected !== null) {
+        setSelectedIndex(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [applyNote, removeNote, togglePlay, draft.notes.length, safeSelected]);
+
+  function selectNoteAt(index: number) {
+    if (index < 0 || index >= draft.notes.length) return;
+    setSelectedIndex(index);
+    const target = draft.notes[index];
+    setBeats(target.beats);
+    setOctave(target.octave);
+    setAccidental(target.accidental);
+  }
+
+  function updateSelected(patch: Partial<ComposerNote>) {
+    if (safeSelected === null) return;
+    halt();
+    setDraft(prev => ({
+      ...prev,
+      notes: prev.notes.map((item, i) => (i === safeSelected ? { ...item, ...patch } : item)),
+    }));
   }
 
   function saveDraft() {
@@ -172,18 +246,21 @@ export function ComposerWidget() {
   }
 
   function exportXml() {
-    if (!xml) {
+    try {
+      const ok = measures(parsed).every(m => Math.abs(measureBeats(m) - barBeats(parsed)) < 1e-4);
+      if (!ok) throw new Error('unaligned');
+      const xml = jianpuToMusicXml(parsed, draft.title || '音序习作', { left: parsedLeft });
+      const blob = new Blob([xml], { type: 'application/vnd.recordare.musicxml+xml;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${(draft.title || '我的旋律').replace(/[\\/:*?"<>|]/g, '_')}.musicxml`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      notify('已导出 MusicXML 乐谱文件，可用 MuseScore 等打谱软件打开或打印。');
+    } catch {
       notify('当前小节尚未对齐，请补齐或删去多余音符后再导出。');
-      return;
     }
-    const blob = new Blob([xml], { type: 'application/vnd.recordare.musicxml+xml;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${(draft.title || '我的旋律').replace(/[\\/:*?"<>|]/g, '_')}.musicxml`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    notify('已导出 MusicXML 乐谱文件，可用 MuseScore 等打谱软件打开或打印。');
   }
 
   return (
@@ -191,7 +268,7 @@ export function ComposerWidget() {
       <div className="tool-heading">
         <div>
           <span className="eyebrow">WRITE YOUR FIRST MELODY</span>
-          <h2>简谱写谱台：点选音符，即刻生成五线谱并播放</h2>
+          <h2>简谱写谱台：点选或敲数字键，0 延迟双谱同步</h2>
         </div>
         <div className="jp-actions">
           {templates.map(tpl => (
@@ -200,6 +277,7 @@ export function ComposerWidget() {
               className="text-button"
               onClick={() => {
                 halt();
+                setSelectedIndex(null);
                 setDraft(tpl.draft);
               }}
             >
@@ -261,9 +339,10 @@ export function ComposerWidget() {
               setDraft(prev => ({ ...prev, instrument: event.target.value as Voice }));
             }}
           >
-            <option value="piano">钢琴参考音</option>
-            <option value="guitar">拨弦参考音</option>
-            <option value="wind">吹管参考音</option>
+            <option value="piano">温润钢琴</option>
+            <option value="guitar">明亮拨弦</option>
+            <option value="kalimba">清脆卡林巴</option>
+            <option value="wind">柔和吹管</option>
           </select>
         </label>
         <label>
@@ -290,7 +369,10 @@ export function ComposerWidget() {
               <button
                 key={item.beats}
                 className={beats === item.beats ? 'selected' : ''}
-                onClick={() => setBeats(item.beats)}
+                onClick={() => {
+                  setBeats(item.beats);
+                  if (safeSelected !== null) updateSelected({ beats: item.beats });
+                }}
                 title={item.hint}
               >
                 {item.label}
@@ -305,7 +387,14 @@ export function ComposerWidget() {
               [1, '高音'],
             ] as const
           ).map(([value, label]) => (
-            <button key={label} className={octave === value ? 'selected' : ''} onClick={() => setOctave(value)}>
+            <button
+              key={label}
+              className={octave === value ? 'selected' : ''}
+              onClick={() => {
+                setOctave(value);
+                if (safeSelected !== null) updateSelected({ octave: value });
+              }}
+            >
               {label}
             </button>
           ))}
@@ -318,14 +407,21 @@ export function ComposerWidget() {
               ['b', '♭'],
             ] as const
           ).map(([value, label]) => (
-            <button key={label} className={accidental === value ? 'selected' : ''} onClick={() => setAccidental(value)}>
+            <button
+              key={label}
+              className={accidental === value ? 'selected' : ''}
+              onClick={() => {
+                setAccidental(value);
+                if (safeSelected !== null) updateSelected({ accidental: value });
+              }}
+            >
               {label}
             </button>
           ))}
         </div>
       </div>
 
-      <div className="dictation-palette composer-pad" role="group" aria-label="点击添加音符">
+      <div className="dictation-palette composer-pad" role="group" aria-label="点击添加或替换音符">
         {[
           ['1', 'do'],
           ['2', 're'],
@@ -336,7 +432,7 @@ export function ComposerWidget() {
           ['7', 'si'],
           ['0', '休止'],
         ].map(([degree, name]) => (
-          <button key={degree} onClick={() => addNote(degree)}>
+          <button key={degree} onClick={() => applyNote(degree)}>
             <span className="dictation-cell">
               {degree === '0' ? '0' : `${accidental === '#' ? '♯' : accidental === 'b' ? '♭' : ''}${degree}`}
             </span>
@@ -345,24 +441,41 @@ export function ComposerWidget() {
         ))}
       </div>
 
+      {draft.notes.length > 0 && (
+        <div className="composer-strip" role="group" aria-label="点选音符定点修改">
+          <span className="composer-strip-label">
+            {safeSelected !== null ? `正在修改第 ${safeSelected + 1} 音（点音符按钮替换）：` : '点任意音符定点修改：'}
+          </span>
+          {draft.notes.map((note, idx) => (
+            <button
+              key={idx}
+              type="button"
+              className={`composer-chip${safeSelected === idx ? ' selected' : ''}`}
+              onClick={() => (safeSelected === idx ? setSelectedIndex(null) : selectNoteAt(idx))}
+            >
+              {formatPill(note)}
+            </button>
+          ))}
+          {safeSelected !== null && (
+            <button type="button" className="text-button" onClick={() => setSelectedIndex(null)}>
+              回到末尾追加
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="composer-toolbar">
         <div className="jp-actions">
-          <button
-            className="text-button"
-            disabled={!draft.notes.length}
-            onClick={() => {
-              halt();
-              setDraft(prev => ({ ...prev, notes: prev.notes.slice(0, -1) }));
-            }}
-          >
+          <button className="text-button" disabled={!draft.notes.length} onClick={removeNote}>
             <RotateCcw size={14} />
-            退一音
+            {safeSelected !== null ? '删除选中音' : '退一音'}
           </button>
           <button
             className="text-button"
             disabled={!draft.notes.length}
             onClick={() => {
               halt();
+              setSelectedIndex(null);
               setDraft(prev => ({ ...prev, notes: [], bass: [] }));
             }}
           >
@@ -390,7 +503,7 @@ export function ComposerWidget() {
             <Download size={14} />
             导出 MusicXML
           </button>
-          <button className="button primary small" onClick={play}>
+          <button className="button primary small" onClick={togglePlay}>
             {playing ? <Square size={14} /> : <Play size={14} />}
             {playing ? '停止' : '试听作品'}
           </button>
@@ -436,6 +549,10 @@ export function ComposerWidget() {
               1={draft.key} · {draft.meter}/4 · 共 {built.barCount} 小节（{draft.notes.length} 个音符）
             </span>
           </div>
+          <span className="composer-kbd-hint">
+            <Keyboard size={13} />
+            键盘 1–7 / 0 录入 · ←→ 选音 · Space 播停
+          </span>
         </div>
         {parsedLeft ? (
           <div className="jp-hands">
@@ -447,18 +564,25 @@ export function ComposerWidget() {
         ) : (
           <JianpuLine score={parsed} active={activeRight} />
         )}
-        {showStaff && xml && (
-          <ScorePreview
-            key={xml}
-            xml={xml}
-            label={`${draft.title || '习作'}五线谱`}
-            fallback="五线谱预览暂不可用，可先对照简谱试听或导出 MusicXML。"
-          />
+        {showStaff && (
+          <div className="score-preview">
+            <StaffSvg
+              score={parsed}
+              left={parsedLeft}
+              activeRight={activeRight}
+              activeLeft={activeLeft}
+              selectedOrdinal={safeSelected ?? undefined}
+              instrument={draft.instrument}
+              label={`${draft.title || '习作'}五线谱`}
+              onSelectNote={ordinal => {
+                if (ordinal < draft.notes.length) selectNoteAt(ordinal);
+              }}
+            />
+          </div>
         )}
       </div>
       <p className="muted fineprint">
-        小节会自动按拍号对齐（未满的最后一小节自动用休止补齐）。导出的 .musicxml 文件可在 MuseScore、Dorico、Sibelius
-        等打谱软件中继续编辑和打印。
+        点击五线谱上任意一颗音符即可试听并选中修改。导出的 .musicxml 文件可在 MuseScore 等打谱软件中继续编辑和打印。
       </p>
     </div>
   );

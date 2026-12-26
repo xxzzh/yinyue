@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Play, Volume2 } from 'lucide-react';
 import { playNote, playSequence } from './audio';
 import { stringNote } from './instrument-profiles';
-import { useLearning, useStudyClock } from './learning';
+import { useLearningActions, useStudyClock } from './learning';
 import {
   kalimbaKeys,
   kalimbaTineInfo,
@@ -35,7 +35,7 @@ export function UkuleleDiagramWidget({
   const chord = list.includes(selected) ? selected : list[0];
   const [status, setStatus] = useState('');
   const [started, setStarted] = useState(false);
-  const { notify, exercise } = useLearning();
+  const { notify, exercise } = useLearningActions();
   useStudyClock(started);
 
   const shape = ukuleleShapes[chord];
@@ -182,7 +182,7 @@ export function UkuleleDiagramWidget({
  * and lets learners click any tine to hear its reference pitch and see its offset from C4.
  */
 export function KalimbaWidget({ highlight = [], compact = false }: { highlight?: string[]; compact?: boolean }) {
-  const { notify, exercise } = useLearning();
+  const { notify, exercise } = useLearningActions();
   const [active, setActive] = useState('');
   const [status, setStatus] = useState('');
   const [started, setStarted] = useState(false);
@@ -209,7 +209,7 @@ export function KalimbaWidget({ highlight = [], compact = false }: { highlight?:
     setStatus(`${note}（简谱 ${info.degree}${'·'.repeat(info.dots)}）· 位置：${info.position}`);
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => setActive(''), 280);
-    playNote(note, 'piano').catch(() => notify('暂时无法发声，请检查浏览器声音权限。'));
+    playNote(note, 'kalimba').catch(() => notify('暂时无法发声，请检查浏览器声音权限。'));
   }
 
   return (
@@ -231,7 +231,7 @@ export function KalimbaWidget({ highlight = [], compact = false }: { highlight?:
                 if (!started) exercise();
                 setStarted(true);
                 setStatus(`本课音阶：${lessonScale.join(' → ')}`);
-                playSequence(lessonScale, false, 'piano', 0.42).catch(() => notify('无法播放参考音，请重试。'));
+                playSequence(lessonScale, false, 'kalimba', 0.42).catch(() => notify('无法播放参考音，请重试。'));
               }}
             >
               <Play size={14} />
@@ -276,7 +276,7 @@ export function KalimbaWidget({ highlight = [], compact = false }: { highlight?:
  * with wind reference playback for every note.
  */
 export function RecorderFingeringWidget({ notes, compact = false }: { notes?: string[]; compact?: boolean }) {
-  const { notify, exercise } = useLearning();
+  const { notify, exercise } = useLearningActions();
   const lessonNotes = (notes ?? []).filter(note => recorderNotes.includes(note));
   const [showAll, setShowAll] = useState(lessonNotes.length === 0);
   const available = showAll || !lessonNotes.length ? recorderNotes : lessonNotes;

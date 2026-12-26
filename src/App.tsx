@@ -26,6 +26,7 @@ import {
   Target,
   TrendingUp,
   Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -47,8 +48,6 @@ import { BrandMark, CourseArt } from './Art';
 import { LearningProvider } from './state';
 import { CatalogPager } from './CatalogPager';
 import { useCatalogPage } from './useCatalogPage';
-import { InstrumentImage } from './InstrumentImage';
-import { instrumentImages } from './instrument-images';
 import { useLearning } from './learning';
 import { Dialog } from './Dialog';
 import { LoadBoundary, loading } from './LoadBoundary';
@@ -63,7 +62,7 @@ import {
 } from './curriculum';
 import type { NextStep } from './curriculum';
 
-// Pages and interactive tools load on demand so the first screen only ships the shell and course index.
+// Pages and interactive tools load on demand so the first screen stays fast and minimal.
 const TraditionalPage = lazy(() => import('./Traditional').then(m => ({ default: m.TraditionalPage })));
 const WorldPage = lazy(() => import('./World').then(m => ({ default: m.WorldPage })));
 const InstrumentChooser = lazy(() => import('./InstrumentChooser').then(m => ({ default: m.InstrumentChooser })));
@@ -73,7 +72,8 @@ const PracticePage = lazy(() => import('./PracticePage').then(m => ({ default: m
 const ProgressPage = lazy(() => import('./ProgressPage').then(m => ({ default: m.ProgressPage })));
 const LessonReader = lazy(() => import('./LessonReader').then(m => ({ default: m.LessonReader })));
 const ReviewPage = lazy(() => import('./ReviewPage').then(m => ({ default: m.ReviewPage })));
-const InstrumentFigure = lazy(() => import('./InstrumentFigure').then(m => ({ default: m.InstrumentFigure })));
+const CourseVisual = lazy(() => import('./CourseVisual').then(m => ({ default: m.CourseVisual })));
+const CommandPalette = lazy(() => import('./CommandPalette').then(m => ({ default: m.CommandPalette })));
 
 const trackIcons: Partial<Record<Track, LucideIcon>> = {
   theory: BookOpen,
@@ -90,17 +90,34 @@ const trackIcons: Partial<Record<Track, LucideIcon>> = {
   erhu: Music2,
 };
 
-const navItems = [
-  { id: 'overview', title: '学习概览', icon: LayoutDashboard },
-  { id: 'path', title: '学习路线', icon: Route },
-  { id: 'courses', title: '探索课程', icon: BookOpen },
-  { id: 'traditional', title: '中国传统乐器', icon: Music2 },
-  { id: 'world', title: '世界乐器', icon: Globe2 },
-  { id: 'choose', title: '选适合的乐器', icon: Compass },
-  { id: 'practice', title: '我的练习室', icon: Piano },
-  { id: 'review', title: '错题复习', icon: RotateCcw },
-  { id: 'progress', title: '学习记录', icon: TrendingUp },
+const navGroups = [
+  {
+    label: '今日与路线',
+    items: [
+      { id: 'overview', title: '学习概览', icon: LayoutDashboard },
+      { id: 'path', title: '学习路线', icon: Route },
+    ],
+  },
+  {
+    label: '探索与选琴',
+    items: [
+      { id: 'choose', title: '选适合的乐器', icon: Compass },
+      { id: 'courses', title: '探索课程', icon: BookOpen },
+      { id: 'traditional', title: '中国传统乐器', icon: Music2 },
+      { id: 'world', title: '世界乐器', icon: Globe2 },
+    ],
+  },
+  {
+    label: '练习与复盘',
+    items: [
+      { id: 'practice', title: '我的练习室', icon: Piano },
+      { id: 'review', title: '错题复习', icon: RotateCcw },
+      { id: 'progress', title: '学习记录', icon: TrendingUp },
+    ],
+  },
 ];
+
+const navItems = navGroups.flatMap(group => group.items);
 
 function useRoute() {
   const [route, setRoute] = useState(() => window.location.hash.slice(1) || '/overview');
@@ -144,8 +161,8 @@ function GoalRing({ percent, small = false }: { percent: number; small?: boolean
 }
 
 function CourseCard({ course, onOpen }: { course: CourseMeta; onOpen: () => void }) {
-  const { progress } = useLearning();
-  const count = course.lessons.filter(lesson => progress.completed.includes(lesson.id)).length;
+  const { completedSet } = useLearning();
+  const count = course.lessons.filter(lesson => completedSet.has(lesson.id)).length;
   const Icon = trackIcons[course.id] ?? Music2;
   const isGraded = isGradedInstrument(course.id) || course.id === 'theory' || course.id === 'ear';
   return (
@@ -226,7 +243,7 @@ function Overview({ go, onSettings }: { go: Go; onSettings: () => void }) {
           title: '选一件乐器同行',
           detail: '九条 L0–L5 乐器路线，挑选一件和主线一起学',
           done: false,
-          path: '/path',
+          path: '/choose',
         },
     { title: '听一听，两个音有多远', detail: '听觉训练 · 音程听辨', done: today.exercises > 0, path: '/practice/ear' },
     {
@@ -250,8 +267,7 @@ function Overview({ go, onSettings }: { go: Go; onSettings: () => void }) {
           <p>不必急于抵达，每一个小小的练习，都在让你更靠近音乐。</p>
         </div>
         <span className="intro-note">
-          <Music2 size={16} />
-          今天也为自己留一点音乐时间
+          <Music2 size={16} />按 Ctrl + K 可秒搜任意课程、乐器或工具
         </span>
       </div>
       {progress.completed.length === 0 && !progress.instrument && (
@@ -281,7 +297,7 @@ function Overview({ go, onSettings }: { go: Go; onSettings: () => void }) {
               <span>03</span>
               <div>
                 <strong>试试写下第一段旋律</strong>
-                <small>点选音符即可听见声音、生成五线谱并导出乐谱</small>
+                <small>点选或敲数字键 1–7，0 延迟生成五线谱并导出</small>
               </div>
               <ArrowRight size={15} />
             </button>
@@ -367,48 +383,6 @@ function Overview({ go, onSettings }: { go: Go; onSettings: () => void }) {
           </div>
         </section>
       </div>
-      <section className="heritage-invitation">
-        <div>
-          <span className="eyebrow">THE SOUNDS OF CHINA</span>
-          <h2>你感兴趣的国乐，在这里。</h2>
-          <p>
-            {courses.filter(course => course.traditional).length}{' '}
-            种代表乐器，从古琴、琵琶到各地民族乐器，慢慢听，慢慢认识。
-          </p>
-        </div>
-        <button className="button dark" onClick={() => go('/traditional')}>
-          走进中国传统乐器
-          <ArrowRight size={16} />
-        </button>
-      </section>
-      <section className="world-invitation">
-        <Globe2 size={28} strokeWidth={1.2} />
-        <div>
-          <h2>先找到喜欢的声音，再选一件适合的乐器。</h2>
-          <p>比较音色、发声原因、练习条件与入门方式。</p>
-        </div>
-        <button className="text-button" onClick={() => go('/choose')}>
-          选适合的乐器
-          <ArrowRight size={16} />
-        </button>
-      </section>
-      <section className="section-block">
-        <div className="section-title">
-          <div>
-            <h2>探索你的音乐世界</h2>
-            <p>从感兴趣的地方开始，找到适合自己的学习节奏。</p>
-          </div>
-          <button className="text-button" onClick={() => go('/courses')}>
-            全部课程
-            <ArrowRight size={15} />
-          </button>
-        </div>
-        <div className="course-grid">
-          {courses.slice(0, 4).map(course => (
-            <CourseCard key={course.id} course={course} onOpen={() => go(`/courses/${course.id}`)} />
-          ))}
-        </div>
-      </section>
       <section className="section-block">
         <div className="section-title">
           <div>
@@ -433,7 +407,7 @@ function Overview({ go, onSettings }: { go: Go; onSettings: () => void }) {
             {
               id: 'compose',
               title: '简谱写谱台',
-              desc: '点选音符与和弦，自动生成五线谱并导出',
+              desc: '点选音符与和弦，0 延迟生成五线谱并导出',
               icon: Sparkles,
               color: 'peach',
               tag: '写第一段旋律',
@@ -441,7 +415,7 @@ function Overview({ go, onSettings }: { go: Go; onSettings: () => void }) {
             {
               id: 'piano',
               title: '指尖上的钢琴',
-              desc: '随时弹奏，让灵感有声音',
+              desc: '随时弹奏，零延迟发声让灵感落地',
               icon: Piano,
               color: 'lavender',
               tag: '随心弹一弹',
@@ -462,6 +436,48 @@ function Overview({ go, onSettings }: { go: Go; onSettings: () => void }) {
             </button>
           ))}
         </div>
+      </section>
+      <section className="section-block">
+        <div className="section-title">
+          <div>
+            <h2>探索你的音乐世界</h2>
+            <p>从感兴趣的地方开始，找到适合自己的学习节奏。</p>
+          </div>
+          <button className="text-button" onClick={() => go('/courses')}>
+            全部课程
+            <ArrowRight size={15} />
+          </button>
+        </div>
+        <div className="course-grid">
+          {courses.slice(0, 4).map(course => (
+            <CourseCard key={course.id} course={course} onOpen={() => go(`/courses/${course.id}`)} />
+          ))}
+        </div>
+      </section>
+      <section className="heritage-invitation">
+        <div>
+          <span className="eyebrow">THE SOUNDS OF CHINA</span>
+          <h2>你感兴趣的国乐，在这里。</h2>
+          <p>
+            {courses.filter(course => course.traditional).length}{' '}
+            种代表乐器，从古琴、琵琶到各地民族乐器，慢慢听，慢慢认识。
+          </p>
+        </div>
+        <button className="button dark" onClick={() => go('/traditional')}>
+          走进中国传统乐器
+          <ArrowRight size={16} />
+        </button>
+      </section>
+      <section className="world-invitation">
+        <Globe2 size={28} strokeWidth={1.2} />
+        <div>
+          <h2>先找到喜欢的声音，再选一件适合的乐器。</h2>
+          <p>30 秒问答推荐，或按音色、扰民程度、便携性并排比较。</p>
+        </div>
+        <button className="text-button" onClick={() => go('/choose')}>
+          选适合的乐器
+          <ArrowRight size={16} />
+        </button>
       </section>
       <div className="bottom-grid">
         <section className="daily-note">
@@ -520,14 +536,22 @@ function Overview({ go, onSettings }: { go: Go; onSettings: () => void }) {
   );
 }
 
-function CourseLessonList({ course, completed, go }: { course: CourseMeta; completed: string[]; go: Go }) {
+function CourseLessonList({
+  course,
+  completedSet,
+  go,
+}: {
+  course: CourseMeta;
+  completedSet: ReadonlySet<string>;
+  go: Go;
+}) {
   const { lessonIntros } = use(loadLessonIntros());
   return (
     <div className="lesson-list">
       {course.lessons.map((lesson, index) => (
         <button key={lesson.id} onClick={() => go(`/lesson/${lesson.id}`)}>
-          <span className={`lesson-number ${completed.includes(lesson.id) ? 'complete' : ''}`}>
-            {completed.includes(lesson.id) ? <Check size={18} /> : String(index + 1).padStart(2, '0')}
+          <span className={`lesson-number ${completedSet.has(lesson.id) ? 'complete' : ''}`}>
+            {completedSet.has(lesson.id) ? <Check size={18} /> : String(index + 1).padStart(2, '0')}
           </span>
           <span className="lesson-title">
             <strong>{lesson.title}</strong>
@@ -555,14 +579,14 @@ function CoursesPage({
   setQuery: (value: string) => void;
   course?: CourseMeta;
 }) {
-  const { progress } = useLearning();
+  const { completedSet } = useLearning();
   const [filter, setFilter] = useState('all');
   const [page, setPage] = useCatalogPage([query, filter]);
   if (course) {
     const graded = isGradedInstrument(course.id);
     const mainLine = course.id === 'theory' || course.id === 'ear';
-    const completed = course.lessons.filter(lesson => progress.completed.includes(lesson.id)).length;
-    const next = course.lessons.find(lesson => !progress.completed.includes(lesson.id)) ?? course.lessons[0];
+    const completed = course.lessons.filter(lesson => completedSet.has(lesson.id)).length;
+    const next = course.lessons.find(lesson => !completedSet.has(lesson.id)) ?? course.lessons[0];
     return (
       <>
         <button
@@ -601,13 +625,9 @@ function CoursesPage({
               {graded || mainLine ? '打开分级学习路线' : completed ? '继续学习' : '开始这条路线'}
             </button>
           </div>
-          {instrumentImages[course.id] ? (
-            <Suspense fallback={<InstrumentImage track={course.id} />}>
-              <InstrumentFigure track={course.id} />
-            </Suspense>
-          ) : (
-            <CourseArt track={course.id} />
-          )}
+          <Suspense fallback={<CourseArt track={course.id} />}>
+            <CourseVisual track={course.id} />
+          </Suspense>
         </div>
         <InstrumentCharacter course={course} />
         {course.level && !graded && (
@@ -630,7 +650,7 @@ function CoursesPage({
             </span>
           </div>
           <Suspense fallback={loading}>
-            <CourseLessonList course={course} completed={progress.completed} go={go} />
+            <CourseLessonList course={course} completedSet={completedSet} go={go} />
           </Suspense>
         </section>
       </>
@@ -687,7 +707,7 @@ function CoursesPage({
         <div className="empty-state">
           <Search size={32} />
           <h3>还没有找到相关课程</h3>
-          <p>试试“钢琴”“节奏”“和弦”或清除搜索。</p>
+          <p>试试“钢琴”“节奏”“和弦”或按 Ctrl + K 全局搜索具体课节。</p>
           <button
             className="button outline"
             onClick={() => {
@@ -766,11 +786,11 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
 
 function Shell() {
   const { route, go: navigate } = useRoute();
-  const { progress } = useLearning();
+  const { progress, update } = useLearning();
   const [query, setQuery] = useState('');
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [settings, setSettings] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
-  const search = useRef<HTMLInputElement>(null);
   const lesson = route.startsWith('/lesson/') ? findLesson(route.split('/')[2]) : undefined;
   const course = route.startsWith('/courses/')
     ? findCourse(route.split('/')[2])
@@ -786,25 +806,59 @@ function Shell() {
           : 'courses'
       : route.split('/')[1];
   const activePage = navItems.some(item => item.id === base) ? base : 'overview';
-  const todaySeconds = progress.days[localDate()]?.seconds ?? 0;
+  const today = localDate();
+  const todaySeconds = progress.days[today]?.seconds ?? 0;
+  const dueReviews = reviewSchedule(progress).filter(entry => entry.due <= today).length;
+
   useEffect(() => {
     document.title = `${lesson?.title ?? navItems.find(item => item.id === activePage)?.title ?? '音序'} · 音序音乐学习`;
   }, [activePage, lesson]);
+
   useEffect(() => {
     const closeMenu = () => setMobileMenu(false);
     window.addEventListener('hashchange', closeMenu);
     return () => window.removeEventListener('hashchange', closeMenu);
   }, []);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setPaletteOpen(open => !open);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   const initialLastLesson = useRef(progress.lastLesson);
   useEffect(() => {
     // Warm up the chunk of the lesson the learner opened last (or the first main-line lesson).
     const timer = setTimeout(() => void preloadLesson(initialLastLesson.current ?? 'rh0-01'), 2000);
     return () => clearTimeout(timer);
   }, []);
+
   function go(path: string) {
     setMobileMenu(false);
     navigate(path);
   }
+
+  // Full-screen Focus Mode when reading a lesson (no cramped modal dialog, full viewport + left-prose/right-widget split).
+  if (lesson) {
+    return (
+      <>
+        <LoadBoundary resetKey={lesson.id} className="lesson-opening">
+          <LessonReader key={lesson.id} id={lesson.id} go={go} />
+        </LoadBoundary>
+        {paletteOpen && (
+          <Suspense fallback={null}>
+            <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onSelect={go} />
+          </Suspense>
+        )}
+      </>
+    );
+  }
+
   const date = new Date().toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' });
   return (
     <div className="app-layout">
@@ -830,40 +884,25 @@ function Shell() {
             音序<small>YINXU MUSIC</small>
           </span>
         </button>
-        <div className="sidebar-label">你的音乐空间</div>
         <nav aria-label="主导航">
-          {navItems.map(item => (
-            <button
-              key={item.id}
-              className={activePage === item.id ? 'active' : ''}
-              aria-current={activePage === item.id ? 'page' : undefined}
-              onClick={() => go(`/${item.id}`)}
-            >
-              <item.icon size={19} strokeWidth={1.7} />
-              {item.title}
-              {activePage === item.id && <span className="nav-active-dot" />}
-            </button>
+          {navGroups.map(group => (
+            <div className="sidebar-group" key={group.label}>
+              <div className="sidebar-label">{group.label}</div>
+              {group.items.map(item => (
+                <button
+                  key={item.id}
+                  className={activePage === item.id ? 'active' : ''}
+                  aria-current={activePage === item.id ? 'page' : undefined}
+                  onClick={() => go(`/${item.id}`)}
+                >
+                  <item.icon size={19} strokeWidth={1.7} />
+                  {item.title}
+                  {item.id === 'review' && dueReviews > 0 && <span className="nav-badge">{dueReviews}</span>}
+                  {activePage === item.id && <span className="nav-active-dot" />}
+                </button>
+              ))}
+            </div>
           ))}
-        </nav>
-        <div className="sidebar-divider" />
-        <div className="sidebar-label sidebar-route-label">
-          <span>常用路线</span>
-          <button onClick={() => go('/courses')} aria-label="查看全部乐器课程">
-            全部
-            <ChevronRight size={11} />
-          </button>
-        </div>
-        <nav className="track-nav" aria-label="学习路线">
-          {courses.slice(0, 4).map(item => {
-            const Icon = trackIcons[item.id] ?? Music2;
-            return (
-              <button key={item.id} onClick={() => go(`/courses/${item.id}`)}>
-                <span className={`track-dot ${item.color}`} />
-                <Icon size={15} />
-                {item.tag}
-              </button>
-            );
-          })}
         </nav>
         <div className="sidebar-bottom">
           <div className="sidebar-quote">
@@ -902,40 +941,37 @@ function Shell() {
             <strong>{navItems.find(item => item.id === activePage)?.title}</strong>
           </div>
           <div className="topbar-right">
-            <form
-              className="search-box"
-              role="search"
-              onSubmit={event => {
-                event.preventDefault();
-                go(
-                  activePage === 'traditional'
-                    ? '/traditional'
-                    : activePage === 'world'
-                      ? '/world'
-                      : activePage === 'choose'
-                        ? '/choose'
-                        : '/courses',
-                );
-              }}
+            <button
+              type="button"
+              className="search-box search-trigger"
+              aria-label="打开全局搜索（Ctrl+K）"
+              onClick={() => setPaletteOpen(true)}
             >
-              <button aria-label="搜索课程" type="submit">
-                <Search size={16} />
+              <Search size={16} />
+              <span>搜课、乐器、曲目或工具…</span>
+              <kbd>Ctrl K</kbd>
+            </button>
+            <label className="quick-volume topbar-volume" aria-label="快捷参考音量">
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={progress.volume === 0 ? '取消静音' : '静音'}
+                onClick={() => update(state => ({ ...state, volume: state.volume === 0 ? 0.6 : 0 }))}
+              >
+                {progress.volume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}
               </button>
               <input
-                ref={search}
-                aria-label="搜索课程"
-                placeholder="搜索课程，发现新声音…"
-                value={query}
-                onChange={event => setQuery(event.target.value)}
+                aria-label="参考音量"
+                type="range"
+                min="0"
+                max="1"
+                step="0.05"
+                value={progress.volume}
+                onChange={event => update(state => ({ ...state, volume: Number(event.target.value) }))}
               />
-              <kbd onClick={() => search.current?.focus()}>↵</kbd>
-            </form>
+            </label>
             <button className="icon-button settings-button" aria-label="学习设置" onClick={() => setSettings(true)}>
               <Settings2 size={19} />
-            </button>
-            <span className="topbar-divider" />
-            <button className="avatar" onClick={() => setSettings(true)} aria-label="打开个人学习设置">
-              乐
             </button>
           </div>
         </header>
@@ -966,7 +1002,7 @@ function Shell() {
             ) : activePage === 'choose' ? (
               <InstrumentChooser go={go} query={query} setQuery={setQuery} />
             ) : activePage === 'practice' ? (
-              <PracticePage go={go} tool={route.split('/')[2] ?? 'piano'} />
+              <PracticePage go={go} tool={route.split('/')[2] ?? 'repertoire'} />
             ) : activePage === 'review' ? (
               <ReviewPage go={go} />
             ) : (
@@ -976,10 +1012,10 @@ function Shell() {
         </main>
       </div>
       {settings && <SettingsDialog onClose={() => setSettings(false)} />}
-      {lesson && (
-        <LoadBoundary resetKey={lesson.id} className="lesson-opening">
-          <LessonReader key={lesson.id} id={lesson.id} go={go} />
-        </LoadBoundary>
+      {paletteOpen && (
+        <Suspense fallback={null}>
+          <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onSelect={go} />
+        </Suspense>
       )}
     </div>
   );

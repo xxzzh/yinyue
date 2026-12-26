@@ -15,65 +15,27 @@ import {
   keyboardKeys,
   melody,
   noteNames,
-  scaleXml,
   tapTempo,
   theoryChord,
 } from './music';
 import { metronome, playNote, playSequence } from './audio';
-import { useLearning, useStudyClock } from './learning';
+import { useLearningActions, useStudyClock } from './learning';
 import { createMidiConnection } from './midi';
+import { parseJianpu } from './jianpu';
+import { StaffSvg } from './StaffSvg';
 
-export function ScorePreview({
-  xml = scaleXml,
-  label = 'C 大调上行音阶五线谱',
-  fallback = '音符顺序：C4 D4 E4 F4 G4 A4 B4 C5。',
-}: { xml?: string; label?: string; fallback?: string } = {}) {
-  const element = useRef<HTMLDivElement>(null);
-  const [error, setError] = useState(false);
-  const [loading, setLoading] = useState(true);
-  useEffect(() => {
-    let cancelled = false;
-    let display: { clear(): void } | null = null;
-    import('opensheetmusicdisplay')
-      .then(async ({ OpenSheetMusicDisplay }) => {
-        if (cancelled || !element.current) return;
-        const osmd = new OpenSheetMusicDisplay(element.current, {
-          autoResize: true,
-          backend: 'svg',
-          drawingParameters: 'compacttight',
-          drawTitle: false,
-          drawComposer: false,
-          drawMeasureNumbers: false,
-          autoBeam: true,
-        });
-        display = osmd;
-        await osmd.load(xml);
-        if (cancelled) return;
-        osmd.render();
-        setLoading(false);
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setError(true);
-          setLoading(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-      display?.clear();
-    };
-  }, [xml]);
+const cMajorScaleScore = parseJianpu("1=C 4/4 | 1 2 3 4 | 5 6 7 1' ||");
+
+export function ScorePreview({ label = 'C 大调上行音阶五线谱' }: { label?: string } = {}) {
   return (
     <div className="score-preview">
-      <div ref={element} aria-label={label} />
-      {loading && <p className="muted">正在排版乐谱…</p>}
-      {error && <p>乐谱暂时无法显示。{fallback}</p>}
+      <StaffSvg score={cMajorScaleScore} label={label} />
     </div>
   );
 }
 
 export function PianoTool({ compact = false }: { compact?: boolean }) {
-  const { exercise, notify } = useLearning();
+  const { exercise, notify } = useLearningActions();
   const [mode, setMode] = useState<'free' | 'find' | 'melody'>('free');
   const [active, setActive] = useState<string[]>([]);
   const [target, setTarget] = useState('C4');
@@ -323,7 +285,7 @@ export function PianoTool({ compact = false }: { compact?: boolean }) {
 }
 
 export function GuitarTool({ compact = false, chords = basicGuitarChords }: { compact?: boolean; chords?: string[] }) {
-  const { notify } = useLearning();
+  const { notify } = useLearningActions();
   const [chord, setChord] = useState(chords === basicGuitarChords ? 'Am' : chords[0]);
   const barre = chordBarres[chord];
   const [active, setActive] = useState('');
@@ -481,7 +443,7 @@ export function EarTool({
   pool?: string[];
   mixed?: boolean;
 }) {
-  const { exercise, notify } = useLearning();
+  const { exercise, notify } = useLearningActions();
   const choices = intervalSet(pool);
   const [question, setQuestion] = useState(() => earQuestion(Math.random, choices, mixed));
   const [heard, setHeard] = useState(false);
@@ -597,7 +559,7 @@ export function EarTool({
 }
 
 export function RhythmTool({ compact = false, meter = 4 }: { compact?: boolean; meter?: number }) {
-  const { notify, exercise } = useLearning();
+  const { notify, exercise } = useLearningActions();
   const [bpm, setBpm] = useState(72);
   const [beats, setBeats] = useState(meter);
   const [running, setRunning] = useState(false);
@@ -738,7 +700,7 @@ export function RhythmTool({ compact = false, meter = 4 }: { compact?: boolean; 
 }
 
 export function TheoryPlayer({ type }: { type: 'scale' | 'chord' | 'sing' | 'score' }) {
-  const { notify } = useLearning();
+  const { notify } = useLearningActions();
   const [chord, setChord] = useState('C');
   const [octave, setOctave] = useState(4);
   const notes = [...cMajor, 'C5'];

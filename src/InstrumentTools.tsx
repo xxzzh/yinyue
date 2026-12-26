@@ -6,11 +6,11 @@ import type { Track } from './data';
 import { drumLoop, playDrum, playSequence } from './audio';
 import { parseDrumScore } from './drum-notation';
 import type { DrumExample, DrumStep } from './drum-notation';
-import { useLearning, useStudyClock } from './learning';
+import { useLearningActions, useStudyClock } from './learning';
 
 export function InstrumentTool({ track }: { track: Track }) {
   const profile = instrumentProfiles.find(item => item.track === track);
-  const { notify, exercise } = useLearning();
+  const { notify, exercise } = useLearningActions();
   const [active, setActive] = useState(false);
   const [chord, setChord] = useState('C');
   const [lastNote, setLastNote] = useState('');
@@ -133,7 +133,7 @@ export function InstrumentPractice() {
 function useDrumPlayback(steps: DrumStep[], bpm: number) {
   const [running, setRunning] = useState(false);
   const [step, setStep] = useState(-1);
-  const { notify, exercise } = useLearning();
+  const { notify, exercise } = useLearningActions();
   useStudyClock(running);
   useEffect(() => {
     if (!running) return;
@@ -227,7 +227,7 @@ export function DrumTool() {
     [pattern],
   );
   const { running, step, togglePlayback } = useDrumPlayback(steps, bpm);
-  const { notify } = useLearning();
+  const { notify } = useLearningActions();
   function toggle(voice: DrumVoice, index: number) {
     setPattern(current => ({ ...current, [voice]: current[voice].map((on, i) => (i === index ? !on : on)) }));
   }

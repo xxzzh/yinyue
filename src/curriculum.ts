@@ -180,9 +180,11 @@ export const lines: LineInfo[] = [
   },
 ];
 export const instrumentLines = lines.filter(line => line.id !== 'core');
-export const findLine = (id: string) => lines.find(line => line.id === id);
+const lineById = new Map<string, LineInfo>(lines.map(line => [line.id, line]));
+const instrumentLineSet = new Set<string>(instrumentLines.map(line => line.id));
+export const findLine = (id: string) => lineById.get(id);
 export function isGradedInstrument(id: string): id is InstrumentLine {
-  return instrumentLines.some(line => line.id === id);
+  return instrumentLineSet.has(id);
 }
 
 /** Planned lessons per stage for every instrument line (template in the outline, section 5.1). */
@@ -351,19 +353,35 @@ const instrumentUnits: Unit[] = instrumentLines.flatMap(line =>
 
 export const units: Unit[] = [...coreUnits, ...instrumentUnits];
 
+const unitsByKey = new Map<string, Unit[]>();
+const publishedByKey = new Map<string, string[]>();
+const placeByLessonId = new Map<string, { line: LineId; stage: Stage }>();
+for (const u of units) {
+  const key = `${u.line}:${u.stage}`;
+  const list = unitsByKey.get(key) ?? [];
+  list.push(u);
+  unitsByKey.set(key, list);
+  const pub = publishedByKey.get(key) ?? [];
+  for (const item of u.items) {
+    if ('lesson' in item) {
+      pub.push(item.lesson);
+      placeByLessonId.set(item.lesson, { line: u.line, stage: u.stage });
+    }
+  }
+  publishedByKey.set(key, pub);
+}
+
 export function stageLabel(stage: Stage) {
   return `L${stage} ${stages[stage].name}`;
 }
-export const unitsOf = (line: LineId, stage: Stage) => units.filter(item => item.line === line && item.stage === stage);
-export const publishedLessons = (line: LineId, stage: Stage) =>
-  unitsOf(line, stage).flatMap(item => item.items.flatMap(entry => ('lesson' in entry ? [entry.lesson] : [])));
+export const unitsOf = (line: LineId, stage: Stage) => unitsByKey.get(`${line}:${stage}`) ?? [];
+export const publishedLessons = (line: LineId, stage: Stage) => publishedByKey.get(`${line}:${stage}`) ?? [];
 export function plannedSize(line: LineId, stage: Stage) {
   return unitsOf(line, stage).reduce((sum, item) => sum + item.items.length + (item.extraPlanned ?? 0), 0);
 }
 /** Where a lesson sits on the graded path, if it is part of it. */
 export function lessonPlace(lessonId: string): { line: LineId; stage: Stage } | undefined {
-  const found = units.find(item => item.items.some(entry => 'lesson' in entry && entry.lesson === lessonId));
-  return found && { line: found.line, stage: found.stage };
+  return placeByLessonId.get(lessonId);
 }
 
 export function reviewSchedule(progress: Progress) {

@@ -1,0 +1,160 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { noteToFreq } from '../src/audio.ts';
+import { parseJianpu } from '../src/jianpu.ts';
+import { diatonicStep, keySignatureGlyphs, layoutStaff, ledgerYs, stepToY } from '../src/staff-layout.ts';
+import { unifiedSearch } from '../src/search-engine.ts';
+import { allLessons, courses, findCourse, findLesson, lessonCourse } from '../src/course-index.ts';
+import { findLine, isGradedInstrument, lessonPlace, lines } from '../src/curriculum.ts';
+import { allLessons as fullLessons } from '../src/data.ts';
+import { repertoirePieces } from '../src/repertoire.ts';
+
+test('native Web Audio noteToFreq computes accurate equal-temperament frequencies', () => {
+  assert.equal(noteToFreq('A4'), 440);
+  assert.equal(noteToFreq('A3'), 220);
+  assert.equal(noteToFreq('A5'), 880);
+  assert.ok(Math.abs(noteToFreq('C4') - 261.6256) < 0.001);
+  assert.ok(Math.abs(noteToFreq('F#4') - noteToFreq('Gb4')) < 0.0001);
+  assert.ok(Math.abs(noteToFreq('F♯4') - noteToFreq('G♭4')) < 0.0001);
+  assert.ok(Math.abs(noteToFreq('C##4') - noteToFreq('D4')) < 0.0001);
+  assert.ok(Math.abs(noteToFreq('Bbb4') - noteToFreq('A4')) < 0.0001);
+  assert.equal(noteToFreq('c4'), noteToFreq('C4'));
+  assert.equal(noteToFreq('not-a-note'), 440);
+});
+
+test('staff-layout computes clef positions, ledger lines, and key signatures accurately', () => {
+  assert.equal(diatonicStep('E', 4), 30);
+  // E4 sits on the bottom line of treble clef (y = 40)
+  assert.equal(stepToY(diatonicStep('E', 4), 'treble'), 40);
+  // C4 (middle C) sits one ledger line below treble clef (y = 50)
+  assert.deepEqual(ledgerYs(diatonicStep('C', 4), 'treble'), [50]);
+  // A5 sits one ledger line above treble clef (y = -10)
+  assert.deepEqual(ledgerYs(diatonicStep('A', 5), 'treble'), [-10]);
+  // G2 sits on the bottom line of bass clef (y = 40)
+  assert.equal(stepToY(diatonicStep('G', 2), 'bass'), 40);
+  // F3 sits on the bottom line of alto clef (y = 40)
+  assert.equal(stepToY(diatonicStep('F', 3), 'alto'), 40);
+
+  assert.equal(keySignatureGlyphs('C', 'treble').length, 0);
+  assert.equal(keySignatureGlyphs('G', 'treble').length, 1);
+  assert.equal(keySignatureGlyphs('G', 'treble')[0].symbol, '♯');
+  assert.equal(keySignatureGlyphs('Bb', 'bass').length, 2);
+  assert.equal(keySignatureGlyphs('Bb', 'bass')[0].symbol, '♭');
+  assert.equal(keySignatureGlyphs('D', 'alto').length, 2);
+});
+
+test('layoutStaff renders every jianpu lesson and repertoire piece cleanly with finite geometry', () => {
+  const jianpuExamples = [
+    ...fullLessons.flatMap(l => (l.jianpu ?? []).map((example, i) => ({ id: `${l.id}#${i}`, example }))),
+    ...repertoirePieces.filter(p => p.jianpu).map(p => ({ id: `rep:${p.id}`, example: p.jianpu! })),
+  ];
+  assert.ok(jianpuExamples.length >= 100, `expected >= 100 jianpu scores, got ${jianpuExamples.length}`);
+
+  const started = performance.now();
+  for (const { id, example } of jianpuExamples) {
+    const score = parseJianpu(example.score);
+    const left = example.left
+      ? parseJianpu(
+          /^\s*1=/.test(example.left)
+            ? example.left
+            : `1=${score.key} ${score.beats}/${score.beatType} | ${example.left}`,
+        )
+      : undefined;
+    const layout = layoutStaff(score, { clef: example.clef, left, marks: example.marks });
+    assert.ok(layout.width > 0 && Number.isFinite(layout.width), `${id}: width`);
+    assert.ok(layout.height > 0 && Number.isFinite(layout.height), `${id}: height`);
+    assert.ok(layout.systems.length >= 1, `${id}: systems`);
+    let barCount = 0;
+    for (const sys of layout.systems) {
+      assert.ok(sys.bars.length >= 1, `${id}: system bars`);
+      for (const bar of sys.bars) {
+        barCount += 1;
+        assert.equal(bar.barNumber, barCount, `${id}: barNumber`);
+        assert.ok(bar.width > 0 && Number.isFinite(bar.x), `${id}: bar bounds`);
+        for (const item of bar.upper) {
+          assert.ok(Number.isFinite(item.x) && Number.isFinite(item.y), `${id}: upper xy`);
+        }
+        if (left) {
+          assert.ok(Array.isArray(bar.lower), `${id}: grand staff lower bar`);
+          for (const item of bar.lower ?? []) {
+            assert.ok(Number.isFinite(item.x) && Number.isFinite(item.y), `${id}: lower xy`);
+          }
+        }
+      }
+    }
+    assert.ok(barCount >= 1, `${id}: total bars`);
+  }
+  const elapsed = performance.now() - started;
+  assert.ok(
+    elapsed < 1000,
+    `Expected layout of ${jianpuExamples.length} scores < 1000ms, took ${elapsed.toFixed(1)}ms`,
+  );
+});
+
+test('layoutStaff handles triplets, rehearsal marks, alto/bass clefs, and grand staff', () => {
+  const score = parseJianpu('1=D 3/4 | {1_ 2_ 3_} 4 5 | 6. 5_ 4 ||');
+  const layout = layoutStaff(score, { clef: 'alto', marks: [{ bar: 1, label: 'A' }] });
+  assert.equal(layout.systems[0].clef, 'alto');
+  assert.equal(layout.systems[0].bars[0].mark, 'A');
+  const triplets = layout.systems[0].bars[0].upper.filter(item => item.tuplet);
+  assert.equal(triplets.length, 3);
+  assert.equal(triplets[0].tuplet, 'start');
+  assert.equal(triplets[2].tuplet, 'stop');
+
+  const grandUpper = parseJianpu('1=G 4/4 | 1 2 3 4 ||');
+  const grandLower = parseJianpu('1=G 4/4 | 1, - 5,, - ||');
+  const grand = layoutStaff(grandUpper, { left: grandLower });
+  assert.equal(grand.systems[0].grand, true);
+  assert.ok((grand.systems[0].bars[0].lower?.length ?? 0) >= 2);
+});
+
+test('unifiedSearch returns direct hits across tools, repertoire, courses, and all 1,534 lessons', () => {
+  assert.deepEqual(unifiedSearch(''), []);
+  assert.deepEqual(unifiedSearch('   '), []);
+
+  const queries: { q: string; expectPathPrefix: string }[] = [
+    { q: '切分音', expectPathPrefix: '/lesson/' },
+    { q: '茉莉花', expectPathPrefix: '/practice/repertoire' },
+    { q: '五度圈', expectPathPrefix: '/practice/dictation' },
+    { q: '四部和声', expectPathPrefix: '/practice/chorale' },
+    { q: '大横按', expectPathPrefix: '/lesson/' },
+    { q: '摇指', expectPathPrefix: '/lesson/' },
+    { q: '小星星', expectPathPrefix: '/practice/repertoire' },
+    { q: '欢乐颂', expectPathPrefix: '/practice/repertoire' },
+    { q: '调音', expectPathPrefix: '/practice/tuner' },
+    { q: '三连音', expectPathPrefix: '/lesson/' },
+    { q: '布鲁斯', expectPathPrefix: '/lesson/' },
+    { q: '呼吸', expectPathPrefix: '/lesson/' },
+    { q: '写谱', expectPathPrefix: '/practice/compose' },
+    { q: '选乐器', expectPathPrefix: '/choose' },
+  ];
+
+  for (const { q, expectPathPrefix } of queries) {
+    const hits = unifiedSearch(q, 24);
+    assert.ok(hits.length > 0, `Query "${q}" returned no hits`);
+    assert.ok(
+      hits.some(hit => hit.path.startsWith(expectPathPrefix)),
+      `Query "${q}" did not include path starting with ${expectPathPrefix}; got ${hits
+        .slice(0, 4)
+        .map(h => h.path)
+        .join(', ')}`,
+    );
+  }
+});
+
+test('O(1) Map indexes in course-index and curriculum stay exact across all courses and lessons', () => {
+  for (const course of courses) {
+    assert.equal(findCourse(course.id)?.id, course.id);
+    for (const lesson of course.lessons) {
+      assert.equal(findLesson(lesson.id)?.id, lesson.id);
+      assert.equal(lessonCourse(lesson.id)?.id, course.id);
+    }
+  }
+  assert.equal(allLessons.length, 1534);
+  for (const line of lines) {
+    assert.equal(findLine(line.id)?.id, line.id);
+    assert.equal(isGradedInstrument(line.id), line.id !== 'core');
+  }
+  assert.equal(lessonPlace('rh1-05')?.line, 'core');
+  assert.equal(lessonPlace('piano-1')?.line, 'piano');
+});

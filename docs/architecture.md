@@ -4,13 +4,15 @@
 
 - `src/data.ts`：课程、知识段落、互动类型、题目与解释。
 - `src/music.ts`：Tonal 音高计算、吉他指板与和弦、音程题、拍速计算、MusicXML 谱例。
-- `src/audio.ts`：按用户操作延迟加载 Tone.js，统一音量、钢琴与拨弦参考音、节拍器调度。
+- `src/audio.ts`：零依赖原生 Web Audio 合成器与前瞻调度器（取代原 333 kB Tone.js），在用户手势同步触发时立即解锁 `AudioContext`，内置钢琴、拨弦、管乐、卡林巴、节拍器与鼓组音色，并提供 `noteToFreq` 纯函数。
+- `src/staff-layout.ts` 与 `src/StaffSvg.tsx`：基于简谱 AST 的纯 SVG 五线谱排版与渲染器（取代原 1.37 MB OpenSheetMusicDisplay），支持高低中音谱号、双手大谱表、12 调调号、加线、连音线、三连音、排练记号、播放实时同步高亮、A–B 小节循环底色与点音试听。
 - `src/progress.ts`：无 UI 的进度模型、日期、活动、去重完成、连续天数与导入校验。
-- `src/state.tsx`：本地持久化、统一活跃计时、提示信息；一处计时，避免课程与内嵌工具重复累计。
-- `src/learning.ts`：稳定的 React Context 与 hooks，和组件导出分离以支持开发热更新。
+- `src/state.tsx`：本地持久化、统一活跃计时与提示信息；学习秒数采用 30 秒节流聚合（并在暂停、`visibilitychange`/`pagehide` 时立即落盘），并拆分 `LearningActionsContext` 与 `LearningContext`，避免纯交互工具随计时每秒重渲染。
+- `src/learning.ts`：稳定的 React Context 与 hooks（`useLearning` / `useLearningActions`），和组件导出分离以支持开发热更新。
+- `src/search-engine.ts` 与 `src/CommandPalette.tsx`：全局 `Ctrl+K` 瞬时聚合搜索，覆盖 1,534 节课程、203 门课程/乐器、17 项练习室工具与 6 首完整入门曲目，支持常见中文乐理同义词直达。
 - `src/Tools.tsx`：钢琴、吉他、听音、节拍器、视唱、乐谱等工具。
 - `src/midi.ts`：可独立测试的 MIDI 连接生命周期；合并等待中的权限请求，卸载后忽略返回结果，按设备状态增删本页事件监听，不覆盖其他监听者。
-- `src/App.tsx`：外壳导航、学习概览、课程目录搜索与个人学习设置；重型页面与阅读器分别拆分为 `src/PracticePage.tsx`、`src/ProgressPage.tsx`、`src/LessonReader.tsx` 按需加载。
+- `src/App.tsx`：分组式外壳导航（带到期复习提醒徽章）、顶栏全局搜索与快捷音量/静音滑块、学习概览、课程目录搜索与个人学习设置；重型页面、配图组件与阅读器分别拆分为 `src/PracticePage.tsx`、`src/ProgressPage.tsx`、`src/LessonReader.tsx`（全屏沉浸式“左文右器”双栏专注模式）、`src/CourseVisual.tsx`、`src/CommandPalette.tsx` 按需加载。
 - `src/SecondBatchWidgets.tsx` 与 `src/second-batch-guides.ts`：尤克里里四弦和弦图、17 键卡林巴互动键位图与英式高音竖笛指孔图（纯 SVG + 合成参考音，按需加载），用于第二批乐器课程与练习室。
 - `public/manifest.webmanifest` 与 `public/sw.js`：轻量 PWA 离线缓存（导航网络优先、哈希静态资源与媒体缓存优先），兼容 GitHub Pages 子路径与本地静态服务。
 - `src/Art.tsx`：原创 SVG 音乐插画；有配图的乐器课程改用 `InstrumentImage` 显示真实照片。
@@ -36,13 +38,13 @@
 
 ## 按需加载
 
-`App.tsx` 用 `React.lazy` 按需加载中国乐器、世界乐器、选乐器页面，乐器特色区块，以及钢琴、吉他、练耳、节拍器、乐谱等工具。Tone.js 与 OpenSheetMusicDisplay 本来就在用户操作时才加载。新增页面或重型组件时沿用这种方式，避免重新并入主包。
+`App.tsx` 用 `React.lazy` 按需加载中国乐器、世界乐器、选乐器页面、全局搜索面板、乐器配图区块，以及钢琴、吉他、练耳、节拍器、五线谱等工具。音频合成（原生 Web Audio）与五线谱排版（纯 SVG `StaffSvg`）均无重型外部运行库依赖。新增页面或重型组件时沿用按需加载方式，避免重新并入主包。
 
 首屏只包含外壳、课程目录索引和轻量配图信息：
 
 - **课程目录索引** `src/lesson-index.ts` 与 `src/lesson-intros.ts`：`lesson-index.ts` 用紧凑元组保存每条路线及每节课的编号、标题与时长，供首屏列表、搜索、概览与学习路线使用；1,534 节课的简介单独生成在 `src/lesson-intros.ts` 中，打开单门课程页或学习路线页时由 `loadLessonIntros()` 按需加载。三份生成文件（`lesson-index.ts`、`lesson-intros.ts`、`course-sources.ts`）均由 `scripts/build-lesson-index.mjs` 生成（`npm run index`，`npm run build` 会先运行它）。搜索规则与完整数据共用 `src/course-meta.ts` 的 `courseMatches`。改了课程后若忘记重新生成，`tests/lesson-index.test.ts` 会失败。
 - **课程正文**按块按需加载：打开课程时由 `src/course-index.ts` 的 `loadLesson` 导入对应块。主线和各乐器线的 L5 分别单独加载，其余按路线或目录课程（`catalog-content.ts`）加载。每块只加载一次，失败时下次打开会重试并显示刷新提示；首屏空闲约 2 秒后会预取上次所学课程所在的块。课程的延伸阅读链接在生成的 `src/course-sources.ts` 中，阅读时按需加载。首屏模块不得静态导入 `data.ts`、乐器目录或图片署名；中国乐器、世界乐器、选乐器页只用轻量索引（选乐器页的演奏指南链接来自 `course-sources.ts`），除测试与索引脚本外任何模块都不在运行时导入 `data.ts`，测试会检查，并逐节核对每块加载出的课程与完整数据一致。
-- **配图**：`src/instrument-images.ts` 只含文件、尺寸、名称、类型与替代文字，供课程卡片使用；图注与署名在 `src/instrument-credits.ts`，随 `src/InstrumentFigure.tsx` 按需加载。两者都由 `scripts/sync-instrument-images.mjs` 生成。
+- **配图**：`public/instruments/` 中位图优先采用 WebP 压缩（保留矢量 SVG 示意图与完整署名溯源）；`src/instrument-images.ts` 只含文件、尺寸、名称、类型与替代文字，随 `CourseVisual` 与图鉴页按需加载；图注与署名在 `src/instrument-credits.ts`，随 `src/InstrumentFigure.tsx` 按需加载。两者都由 `scripts/sync-instrument-images.mjs` 生成。
 
 ## 代码规范
 

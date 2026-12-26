@@ -11,9 +11,12 @@ import type { InstrumentLine } from './instrument-order.ts';
 export { courseFamilies };
 export const courses = courseIndex;
 export const allLessons = courses.flatMap(course => course.lessons);
-export const findCourse = (id: string) => courses.find(course => course.id === id);
-export const findLesson = (id: string) => allLessons.find(lesson => lesson.id === id);
-export const lessonCourse = (id: string) => courses.find(course => course.lessons.some(lesson => lesson.id === id));
+const courseById = new Map(courses.map(course => [course.id, course]));
+const lessonById = new Map(allLessons.map(lesson => [lesson.id, lesson]));
+const courseByLessonId = new Map(courses.flatMap(course => course.lessons.map(lesson => [lesson.id, course] as const)));
+export const findCourse = (id: string) => courseById.get(id as (typeof courses)[number]['id']);
+export const findLesson = (id: string) => lessonById.get(id);
+export const lessonCourse = (id: string) => courseByLessonId.get(id);
 export const filterCourses = (query: string, family = 'all') =>
   courses.filter(course => courseMatches(course, query, family, course.tradition));
 
