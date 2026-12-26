@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, BookOpen, FileMusic, Music2, Search, Sparkles, Wrench, X } from 'lucide-react';
+import { ArrowRight, BookMarked, BookOpen, FileMusic, Music2, Search, Sparkles, Wrench, X } from 'lucide-react';
 import { unifiedSearch } from './search-engine';
 import type { SearchHit } from './search-engine';
 
-const quickTags = ['切分音', '五度圈', '茉莉花', '大横按', '简谱写谱', '四部和声', '调音', '30 秒选乐器'];
+const quickTags = ['附点', '切分音', '五度圈', '茉莉花', '大横按', '简谱写谱', '调音', '30 秒选乐器'];
 
 const kindMeta: Record<SearchHit['kind'], { label: string; icon: typeof BookOpen }> = {
   tool: { label: '练习工具', icon: Wrench },
   repertoire: { label: '完整曲目', icon: FileMusic },
+  glossary: { label: '术语大白话', icon: BookMarked },
   lesson: { label: '直达课程', icon: BookOpen },
   course: { label: '路线与乐器', icon: Music2 },
 };

@@ -14,6 +14,10 @@ export function RepertoireWidget() {
         </div>
         <span className="pill">{repertoirePieces.length} 首公版曲目</span>
       </div>
+      <p className="beginner-tip-bar">
+        <strong>新手练曲三步：</strong>
+        先点“播放”听一遍熟悉旋律 → 把速度调到 75% → 打开“循环”只反复练最卡壳的 4 个小节。
+      </p>
       <div className="repertoire-picker" role="tablist" aria-label="选择入门练习曲">
         {repertoirePieces.map(item => (
           <button

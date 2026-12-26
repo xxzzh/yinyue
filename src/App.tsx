@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowRight,
   AudioLines,
+  BookMarked,
   BookOpen,
   Check,
   ChevronRight,
@@ -74,6 +75,8 @@ const LessonReader = lazy(() => import('./LessonReader').then(m => ({ default: m
 const ReviewPage = lazy(() => import('./ReviewPage').then(m => ({ default: m.ReviewPage })));
 const CourseVisual = lazy(() => import('./CourseVisual').then(m => ({ default: m.CourseVisual })));
 const CommandPalette = lazy(() => import('./CommandPalette').then(m => ({ default: m.CommandPalette })));
+const GlossaryPage = lazy(() => import('./GlossaryPage').then(m => ({ default: m.GlossaryPage })));
+const StarterPlayCard = lazy(() => import('./StarterPlayCard').then(m => ({ default: m.StarterPlayCard })));
 
 const trackIcons: Partial<Record<Track, LucideIcon>> = {
   theory: BookOpen,
@@ -111,6 +114,7 @@ const navGroups = [
     label: '练习与复盘',
     items: [
       { id: 'practice', title: '我的练习室', icon: Piano },
+      { id: 'glossary', title: '音乐术语词典', icon: BookMarked },
       { id: 'review', title: '错题复习', icon: RotateCcw },
       { id: 'progress', title: '学习记录', icon: TrendingUp },
     ],
@@ -270,39 +274,10 @@ function Overview({ go, onSettings }: { go: Go; onSettings: () => void }) {
           <Music2 size={16} />按 Ctrl + K 可秒搜任意课程、乐器或工具
         </span>
       </div>
-      {progress.completed.length === 0 && !progress.instrument && (
-        <section className="starter-strip" aria-label="零基础三步上手">
-          <div className="starter-strip-head">
-            <span className="eyebrow">NEW HERE · 3 STEPS TO START</span>
-            <h2>第一次来？零基础按这 3 步就能轻松上手</h2>
-          </div>
-          <div className="starter-steps">
-            <button onClick={() => go('/choose')}>
-              <span>01</span>
-              <div>
-                <strong>30 秒选一件适合的乐器</strong>
-                <small>按是否怕吵、预算空间和喜好挑出最适合起步的乐器</small>
-              </div>
-              <ArrowRight size={15} />
-            </button>
-            <button onClick={() => go('/lesson/rh0-01')}>
-              <span>02</span>
-              <div>
-                <strong>开始 10 分钟 L0 第一课</strong>
-                <small>不用懂任何乐理，先从听见拍子和音高开始</small>
-              </div>
-              <ArrowRight size={15} />
-            </button>
-            <button onClick={() => go('/practice/compose')}>
-              <span>03</span>
-              <div>
-                <strong>试试写下第一段旋律</strong>
-                <small>点选或敲数字键 1–7，0 延迟生成五线谱并导出</small>
-              </div>
-              <ArrowRight size={15} />
-            </button>
-          </div>
-        </section>
+      {progress.completed.length === 0 && (
+        <Suspense fallback={null}>
+          <StarterPlayCard go={go} />
+        </Suspense>
       )}
       <div className="hero-grid">
         <section className="hero-card">
@@ -1003,6 +978,8 @@ function Shell() {
               <InstrumentChooser go={go} query={query} setQuery={setQuery} />
             ) : activePage === 'practice' ? (
               <PracticePage go={go} tool={route.split('/')[2] ?? 'repertoire'} />
+            ) : activePage === 'glossary' ? (
+              <GlossaryPage go={go} focusId={route.split('/')[2]} />
             ) : activePage === 'review' ? (
               <ReviewPage go={go} />
             ) : (

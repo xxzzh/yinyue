@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { noteToFreq } from '../src/audio.ts';
-import { parseJianpu } from '../src/jianpu.ts';
+import { parseJianpu, parseSequence } from '../src/jianpu.ts';
 import { diatonicStep, keySignatureGlyphs, layoutStaff, ledgerYs, stepToY } from '../src/staff-layout.ts';
 import { unifiedSearch } from '../src/search-engine.ts';
+import { detectLessonTerms, findGlossaryTerm, glossaryTerms, searchGlossary } from '../src/glossary.ts';
+import { buildComposerScore, composerTemplates } from '../src/composer-model.ts';
 import { allLessons, courses, findCourse, findLesson, lessonCourse } from '../src/course-index.ts';
 import { findLine, isGradedInstrument, lessonPlace, lines } from '../src/curriculum.ts';
 import { allLessons as fullLessons } from '../src/data.ts';
@@ -157,4 +159,38 @@ test('O(1) Map indexes in course-index and curriculum stay exact across all cour
   }
   assert.equal(lessonPlace('rh1-05')?.line, 'core');
   assert.equal(lessonPlace('piano-1')?.line, 'piano');
+});
+
+test('music glossary covers core terms with valid playable demos, search, and lesson auto-detection', () => {
+  assert.ok(glossaryTerms.length >= 45);
+  const seen = new Set<string>();
+  for (const item of glossaryTerms) {
+    assert.ok(!seen.has(item.id), `duplicate glossary id ${item.id}`);
+    seen.add(item.id);
+    assert.ok(item.plain.length >= 10, item.id);
+    assert.ok(item.example.length >= 8, item.id);
+    assert.equal(findGlossaryTerm(item.id)?.term, item.term);
+    if (item.demo) {
+      const events = parseSequence(item.demo.seq);
+      assert.ok(events.length >= 2, `demo seq for ${item.id}`);
+    }
+  }
+  assert.ok(searchGlossary('切分音').some(t => t.id === 'syncopation'));
+  assert.ok(searchGlossary('F和弦').some(t => t.id === 'barre-chord'));
+  assert.ok(searchGlossary('', 'rhythm').every(t => t.category === 'rhythm'));
+
+  const detected = detectLessonTerms('本课学习附点二分音符与延音线，注意 4/4 拍号和小节线。');
+  assert.ok(detected.some(t => t.id === 'dotted-note'));
+  assert.ok(detected.some(t => t.id === 'tie'));
+
+  // Ctrl+K unified search surfaces glossary hits directly
+  const hits = unifiedSearch('附点', 18);
+  assert.ok(hits.some(h => h.kind === 'glossary' && h.path === '/glossary/dotted-note'));
+
+  // All composer motif templates build balanced, parseable jianpu scores
+  for (const tpl of composerTemplates) {
+    const built = buildComposerScore(tpl.draft);
+    const parsed = parseJianpu(built.score);
+    assert.ok(parsed.tokens.length >= 1, tpl.id);
+  }
 });

@@ -1,7 +1,10 @@
-import { lazy } from 'react';
+import { lazy, useState } from 'react';
 import {
   AudioLines,
+  BookMarked,
   BookOpen,
+  ChevronDown,
+  ChevronUp,
   FileMusic,
   Guitar,
   Headphones,
@@ -10,6 +13,7 @@ import {
   Music2,
   PenLine,
   Piano,
+  Sparkles,
   Volume2,
 } from 'lucide-react';
 
@@ -36,78 +40,141 @@ const RecorderFingeringWidget = lazy(() =>
 const RepertoireWidget = lazy(() => import('./RepertoireWidget').then(m => ({ default: m.RepertoireWidget })));
 const ComposerWidget = lazy(() => import('./ComposerWidget').then(m => ({ default: m.ComposerWidget })));
 
-const practiceGroups = [
+interface PracticeTabItem {
+  id: string;
+  title: string;
+  hint: string;
+  icon: typeof Piano;
+}
+
+const starterTabs: PracticeTabItem[] = [
+  { id: 'repertoire', title: '完整曲目慢练', hint: '选经典曲放慢到 75%，用 A–B 循环攻克难点', icon: FileMusic },
+  { id: 'piano', title: '虚拟钢琴', hint: '屏幕或电脑键盘即刻发声，建立音高感觉', icon: Piano },
+  { id: 'compose', title: '简谱写谱台', hint: '敲数字 1–7 写旋律，实时生成五线谱并导出', icon: PenLine },
+  { id: 'rhythm', title: '节拍器', hint: '跟着稳拍练节奏，告别弹着弹着越弹越快', icon: AudioLines },
+];
+
+const moreGroups: { label: string; items: PracticeTabItem[] }[] = [
   {
-    label: '曲目与创作',
+    label: '更多乐器模拟',
     items: [
-      { id: 'repertoire', title: '完整曲目慢练', icon: FileMusic },
-      { id: 'compose', title: '简谱写谱台', icon: PenLine },
+      { id: 'guitar', title: '吉他指板', hint: '前五品音位图与常用开放和弦按法', icon: Guitar },
+      { id: 'ukulele', title: '尤克里里和弦', hint: '四弦高 G 常见和弦图与扫弦试听', icon: Guitar },
+      { id: 'kalimba', title: '卡林巴键位', hint: '17 键 C 调拇指琴互动弹奏图', icon: Music2 },
+      { id: 'recorder', title: '竖笛指法', hint: '英式高音竖笛开闭孔对照图', icon: Music2 },
+      { id: 'drums', title: '八步鼓机', hint: '点亮格子编排底鼓、军鼓与踩镲律动', icon: AudioLines },
+      { id: 'instruments', title: '乐器参考音', hint: '古筝、二胡、贝斯、小提琴、长笛、萨克斯定弦音', icon: Music2 },
     ],
   },
   {
-    label: '乐器模拟',
+    label: '听辨与进阶乐理',
     items: [
-      { id: 'piano', title: '虚拟钢琴', icon: Piano },
-      { id: 'guitar', title: '吉他指板', icon: Guitar },
-      { id: 'ukulele', title: '尤克里里和弦', icon: Guitar },
-      { id: 'kalimba', title: '卡林巴键位', icon: Music2 },
-      { id: 'recorder', title: '竖笛指法', icon: Music2 },
-      { id: 'drums', title: '八步鼓机', icon: AudioLines },
-      { id: 'instruments', title: '乐器参考音', icon: Music2 },
-    ],
-  },
-  {
-    label: '听辨与乐理',
-    items: [
-      { id: 'ear', title: '音程听辨', icon: Headphones },
-      { id: 'rhythm', title: '节拍器', icon: AudioLines },
-      { id: 'sing', title: '跟唱音阶', icon: Music2 },
-      { id: 'sight', title: '视奏练习', icon: BookOpen },
-      { id: 'tuner', title: '音准与调音', icon: Mic },
-      { id: 'dictation', title: '听写与五度圈', icon: Headphones },
-      { id: 'chorale', title: '四部和声', icon: Layers },
+      { id: 'ear', title: '音程听辨', hint: '听两个音猜距离，每天 3 分钟练出好耳朵', icon: Headphones },
+      { id: 'sing', title: '跟唱音阶', hint: '跟着钢琴参考音开口唱准 do re mi', icon: Music2 },
+      { id: 'tuner', title: '音准与调音', hint: '用麦克风实时看唱/弹的音偏高还是偏低', icon: Mic },
+      { id: 'sight', title: '视奏练习', hint: '随机生成短旋律，练拿到新谱直接慢读', icon: BookOpen },
+      { id: 'dictation', title: '听写与五度圈', hint: '节奏/旋律听写 + 一秒查 12 调升降号的五度圈', icon: Headphones },
+      { id: 'chorale', title: '四部和声', hint: '进阶（L4–L5）：自动检查多声部编写与平行五八度', icon: Layers },
     ],
   },
 ];
 
-const allTabIds = new Set(practiceGroups.flatMap(g => g.items.map(t => t.id)));
+const allTabs = [...starterTabs, ...moreGroups.flatMap(g => g.items)];
+const starterIds = new Set(starterTabs.map(t => t.id));
+const tabById = new Map(allTabs.map(t => [t.id, t]));
 
 export function PracticePage({ go, tool }: { go: (path: string) => void; tool: string }) {
-  const selected = allTabIds.has(tool) ? tool : 'repertoire';
+  const [showMore, setShowMore] = useState(false);
+  const selected = tabById.has(tool) ? tool : 'repertoire';
+  const activeTab = tabById.get(selected)!;
+  const moreExpanded = showMore || !starterIds.has(selected);
   return (
     <>
       <div className="page-intro">
         <div>
           <span className="eyebrow">A LITTLE PRACTICE, EVERY DAY</span>
           <h1>这里，只有你和音乐。</h1>
-          <p>按场景分好三组工具：点开就能弹、能唱、能慢练曲子、也能写自己的旋律。</p>
+          <p>新手先玩最常用的 4 件套即可；随时可以展开更多乐器模拟与进阶乐理工具。</p>
         </div>
-        <span className="pill">
-          <span className="status-dot" />
-          零延迟发声
-        </span>
+        <div className="practice-intro-actions">
+          <button type="button" className="button outline small" onClick={() => go('/glossary')}>
+            <BookMarked size={14} />
+            术语不懂？随时查词典
+          </button>
+          <span className="pill">
+            <span className="status-dot" />
+            零延迟发声
+          </span>
+        </div>
       </div>
-      <div className="practice-groups" role="tablist" aria-label="练习室工具分组">
-        {practiceGroups.map(group => (
-          <div className="practice-group" key={group.label}>
-            <span className="practice-group-label">{group.label}</span>
-            <div className="practice-group-tabs">
-              {group.items.map(tab => (
-                <button
-                  key={tab.id}
-                  role="tab"
-                  aria-selected={tab.id === selected}
-                  className={tab.id === selected ? 'active' : ''}
-                  onClick={() => go(`/practice/${tab.id}`)}
-                >
-                  <tab.icon size={15} />
-                  {tab.title}
-                </button>
-              ))}
-            </div>
+
+      <section className="practice-starter-bar" aria-label="新手常用工具">
+        <div className="practice-starter-head">
+          <span className="practice-group-label">
+            <Sparkles size={13} /> 新手最常用 4 件套
+          </span>
+          <button
+            type="button"
+            className="text-button"
+            aria-expanded={moreExpanded}
+            onClick={() => setShowMore(v => !v)}
+          >
+            {moreExpanded ? '收起更多工具' : '展开更多乐器与进阶工具（12 项）'}
+            {moreExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          </button>
+        </div>
+        <div className="practice-starter-grid" role="tablist" aria-label="新手常用练习工具">
+          {starterTabs.map(tab => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={tab.id === selected}
+              className={`practice-starter-card ${tab.id === selected ? 'active' : ''}`}
+              onClick={() => go(`/practice/${tab.id}`)}
+            >
+              <span className="practice-starter-icon">
+                <tab.icon size={17} />
+              </span>
+              <div>
+                <strong>{tab.title}</strong>
+                <small>{tab.hint}</small>
+              </div>
+            </button>
+          ))}
+        </div>
+
+        {moreExpanded && (
+          <div className="practice-more-groups" role="tablist" aria-label="更多乐器与进阶乐理工具">
+            {moreGroups.map(group => (
+              <div className="practice-group" key={group.label}>
+                <span className="practice-group-label">{group.label}</span>
+                <div className="practice-group-tabs">
+                  {group.items.map(tab => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      title={tab.hint}
+                      aria-selected={tab.id === selected}
+                      className={tab.id === selected ? 'active' : ''}
+                      onClick={() => go(`/practice/${tab.id}`)}
+                    >
+                      <tab.icon size={15} />
+                      {tab.title}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
+        )}
+
+        <p className="practice-active-hint">
+          <strong>{activeTab.title}：</strong>
+          {activeTab.hint}
+        </p>
+      </section>
       <section className="practice-panel" key={selected}>
         {selected === 'piano' ? (
           <PianoTool />

@@ -287,6 +287,11 @@ export function ComposerWidget() {
         </div>
       </div>
 
+      <p className="beginner-tip-bar">
+        <strong>新手上手秘诀：</strong>
+        先点右上角任意模板试听，再点击五线谱或下方音符条里的任意音符，直接按数字键 1–7 就能改成你自己的旋律！
+      </p>
+
       <div className="composer-settings">
         <label>
           曲名

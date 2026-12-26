@@ -2,11 +2,12 @@
 // Supports Chinese music synonyms and direct lesson jump (no 85-lesson manual scrolling).
 import { allLessons, courses, lessonCourse } from './course-index.ts';
 import { isGradedInstrument, lessonPlace, stageLabel } from './curriculum.ts';
+import { glossaryTerms } from './glossary.ts';
 import { repertoirePieces } from './repertoire.ts';
 
 export interface SearchHit {
   id: string;
-  kind: 'tool' | 'repertoire' | 'lesson' | 'course';
+  kind: 'tool' | 'repertoire' | 'glossary' | 'lesson' | 'course';
   title: string;
   subtitle: string;
   path: string;
@@ -133,6 +134,13 @@ export const practiceCatalog: { id: string; title: string; subtitle: string; key
     keywords: '选乐器 选琴 推荐 新手 零基础 比较 买什么乐器',
     path: '/choose',
   },
+  {
+    id: 'tool-glossary',
+    title: '音乐术语大白话词典',
+    subtitle: '随时查阅 48 个核心音乐术语 + 一键声音示范',
+    keywords: '术语 术语表 词典 概念 乐理词典 什么意思 附点 切分 拍号 和弦',
+    path: '/glossary',
+  },
 ];
 
 const synonyms: Record<string, string[]> = {
@@ -208,6 +216,19 @@ export function unifiedSearch(query: string, limit = 24): SearchHit[] {
         subtitle: `完整入门曲 · ${piece.stage} · ${piece.instruments}`,
         path: '/practice/repertoire',
         score: score + 6,
+      });
+  }
+
+  for (const term of glossaryTerms) {
+    const score = matchScore(term.term, `${term.english} ${term.plain} ${(term.aliases ?? []).join(' ')}`);
+    if (score > 0)
+      hits.push({
+        id: `term-${term.id}`,
+        kind: 'glossary',
+        title: `${term.term} (${term.english})`,
+        subtitle: term.plain,
+        path: `/glossary/${term.id}`,
+        score: score + 7,
       });
   }
 

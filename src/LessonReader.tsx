@@ -2,6 +2,7 @@ import { lazy, Suspense, use, useEffect, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  BookMarked,
   BookOpen,
   Check,
   ChevronRight,
@@ -33,6 +34,7 @@ import {
 
 const PianoTool = lazy(() => import('./Tools').then(m => ({ default: m.PianoTool })));
 const GuitarTool = lazy(() => import('./Tools').then(m => ({ default: m.GuitarTool })));
+const GlossaryDrawer = lazy(() => import('./GlossaryDrawer').then(m => ({ default: m.GlossaryDrawer })));
 const EarTool = lazy(() => import('./Tools').then(m => ({ default: m.EarTool })));
 const RhythmTool = lazy(() => import('./Tools').then(m => ({ default: m.RhythmTool })));
 const TheoryPlayer = lazy(() => import('./Tools').then(m => ({ default: m.TheoryPlayer })));
@@ -151,6 +153,7 @@ export function LessonReader({ id, go }: { id: string; go: (path: string) => voi
   const [answers, setAnswers] = useState<(number | null)[]>(() => questions.map(() => null));
   const [activityRecorded, setActivityRecorded] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [glossaryOpen, setGlossaryOpen] = useState(false);
   const solved = answers.every((value, i) => value === questions[i].answer);
   const course = lessonCourse(lesson.id)!;
   const place = lessonPlace(lesson.id);
@@ -283,6 +286,15 @@ export function LessonReader({ id, go }: { id: string; go: (path: string) => voi
           </span>
         </div>
         <div className="focus-topbar-right">
+          <button
+            type="button"
+            className="button outline small"
+            aria-expanded={glossaryOpen}
+            onClick={() => setGlossaryOpen(v => !v)}
+          >
+            <BookMarked size={15} />
+            术语速查
+          </button>
           <div className="focus-stage-progress" title={`本阶段已完成 ${stageDoneCount} / ${sequence.length} 节`}>
             <span style={{ width: `${Math.round((stageDoneCount / Math.max(1, sequence.length)) * 100)}%` }} />
           </div>
@@ -344,7 +356,7 @@ export function LessonReader({ id, go }: { id: string; go: (path: string) => voi
         </div>
       )}
 
-      <div className="focus-body">
+      <main className="focus-body">
         <LoadBoundary resetKey={lesson.id}>
           <div className="focus-split">
             <article className="focus-prose">
@@ -429,7 +441,22 @@ export function LessonReader({ id, go }: { id: string; go: (path: string) => voi
             <div className="focus-widget-col">{interactivePane}</div>
           </div>
         </LoadBoundary>
-      </div>
+      </main>
+      {glossaryOpen && (
+        <Suspense fallback={null}>
+          <GlossaryDrawer
+            open={glossaryOpen}
+            lessonText={[
+              lesson.title,
+              lesson.intro,
+              ...lesson.sections.map(s => `${s.title} ${s.body}`),
+              lesson.takeaway,
+            ].join(' ')}
+            onClose={() => setGlossaryOpen(false)}
+            onOpenFull={go}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }
