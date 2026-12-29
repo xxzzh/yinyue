@@ -76,6 +76,7 @@ const ReviewPage = lazy(() => import('./ReviewPage').then(m => ({ default: m.Rev
 const CourseVisual = lazy(() => import('./CourseVisual').then(m => ({ default: m.CourseVisual })));
 const CommandPalette = lazy(() => import('./CommandPalette').then(m => ({ default: m.CommandPalette })));
 const GlossaryPage = lazy(() => import('./GlossaryPage').then(m => ({ default: m.GlossaryPage })));
+const HomeGlossarySection = lazy(() => import('./HomeGlossarySection').then(m => ({ default: m.HomeGlossarySection })));
 const StarterPlayCard = lazy(() => import('./StarterPlayCard').then(m => ({ default: m.StarterPlayCard })));
 
 const trackIcons: Partial<Record<Track, LucideIcon>> = {
@@ -412,6 +413,9 @@ function Overview({ go, onSettings }: { go: Go; onSettings: () => void }) {
           ))}
         </div>
       </section>
+      <Suspense fallback={null}>
+        <HomeGlossarySection go={go} />
+      </Suspense>
       <section className="section-block">
         <div className="section-title">
           <div>
