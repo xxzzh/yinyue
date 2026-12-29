@@ -1,5 +1,5 @@
 // Lightweight offline cache for the static site (works on both GitHub Pages subpaths and localhost).
-const CACHE_NAME = 'yinxu-offline-v1';
+const CACHE_NAME = 'yinxu-offline-v2';
 
 self.addEventListener('install', event => {
   event.waitUntil(

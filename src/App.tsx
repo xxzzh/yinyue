@@ -644,6 +644,21 @@ function CoursesPage({
             {courses.length} 条学习路线 · {allLessons.length} 节基础与启蒙课，选一种你想靠近的声音。
           </p>
         </div>
+        <label className="heritage-search">
+          <Search size={17} />
+          <input
+            type="text"
+            aria-label="筛选学习路线与乐器课程"
+            placeholder="搜课程、乐器或英文名…"
+            value={query}
+            onChange={event => setQuery(event.target.value)}
+          />
+          {query && (
+            <button type="button" className="icon-button" aria-label="清空课程搜索" onClick={() => setQuery('')}>
+              <X size={14} />
+            </button>
+          )}
+        </label>
       </div>
       <div className="filter-bar">
         <div className="filter-tabs">
@@ -815,6 +830,8 @@ function Shell() {
 
   function go(path: string) {
     setMobileMenu(false);
+    const nextBase = path.split('/')[1];
+    if (nextBase && nextBase !== base) setQuery('');
     navigate(path);
   }
 

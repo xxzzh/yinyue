@@ -4,8 +4,15 @@ import { noteToFreq } from '../src/audio.ts';
 import { parseJianpu, parseSequence } from '../src/jianpu.ts';
 import { diatonicStep, keySignatureGlyphs, layoutStaff, ledgerYs, stepToY } from '../src/staff-layout.ts';
 import { unifiedSearch } from '../src/search-engine.ts';
-import { detectLessonTerms, findGlossaryTerm, glossaryTerms, searchGlossary } from '../src/glossary.ts';
+import {
+  annotateGlossaryTerms,
+  detectLessonTerms,
+  findGlossaryTerm,
+  glossaryTerms,
+  searchGlossary,
+} from '../src/glossary.ts';
 import { buildComposerScore, composerTemplates } from '../src/composer-model.ts';
+import { encodeWavPcm16, renderEventsToSamples, renderEventsToWav } from '../src/wav-export.ts';
 import { allLessons, courses, findCourse, findLesson, lessonCourse } from '../src/course-index.ts';
 import { findLine, isGradedInstrument, lessonPlace, lines } from '../src/curriculum.ts';
 import { allLessons as fullLessons } from '../src/data.ts';
@@ -193,4 +200,39 @@ test('music glossary covers core terms with valid playable demos, search, and le
     const parsed = parseJianpu(built.score);
     assert.ok(parsed.tokens.length >= 1, tpl.id);
   }
+});
+
+test('annotateGlossaryTerms highlights first occurrence only and preserves exact text', () => {
+  const sample = '这节课先认识附点音符和延音线，再复习一次附点音符，看看五度圈和切分音。';
+  const segments = annotateGlossaryTerms(sample, new Set());
+  assert.equal(segments.map(s => s.text).join(''), sample);
+  const terms = segments.filter(s => s.kind === 'term');
+  // 附点音符 appears twice in sample but must only be highlighted once.
+  assert.equal(terms.filter(t => t.term.id === 'dotted-note').length, 1);
+  assert.ok(terms.some(t => t.term.id === 'tie'));
+  assert.ok(terms.some(t => t.term.id === 'circle-of-fifths'));
+  assert.ok(terms.some(t => t.term.id === 'syncopation'));
+});
+
+test('pure-TS WAV exporter produces valid RIFF/WAVE PCM16 binaries with non-silent audio', () => {
+  const events = parseSequence('C4:1 E4:1 G4:1 C5:2');
+  for (const voice of ['piano', 'guitar', 'wind', 'kalimba'] as const) {
+    const samples = renderEventsToSamples(events, 120, voice, 8000);
+    assert.ok(samples.length > 8000, `${voice}: duration`);
+    let energy = 0;
+    for (let i = 0; i < samples.length; i++) {
+      assert.ok(Number.isFinite(samples[i]) && samples[i] >= -1 && samples[i] <= 1, `${voice}: sample bounds`);
+      energy += samples[i] * samples[i];
+    }
+    assert.ok(energy > 1, `${voice}: non-silent audio`);
+    const wav = renderEventsToWav(events, 120, voice, 8000);
+    assert.equal(wav.length, 44 + samples.length * 2);
+    assert.equal(String.fromCharCode(...wav.slice(0, 4)), 'RIFF');
+    assert.equal(String.fromCharCode(...wav.slice(8, 12)), 'WAVE');
+    assert.equal(String.fromCharCode(...wav.slice(12, 16)), 'fmt ');
+    assert.equal(String.fromCharCode(...wav.slice(36, 40)), 'data');
+  }
+  const tiny = encodeWavPcm16(new Float32Array([0, 0.5, -0.5, 1, -1]), 22050);
+  assert.equal(tiny.length, 54);
+  assert.ok(repertoirePieces.length >= 16);
 });

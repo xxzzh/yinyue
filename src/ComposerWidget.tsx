@@ -1,5 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Eye, Keyboard, Play, Repeat, RotateCcw, Save, Square, Trash2 } from 'lucide-react';
+import {
+  Download,
+  Eye,
+  FolderOpen,
+  Headphones,
+  Image as ImageIcon,
+  Keyboard,
+  Play,
+  Plus,
+  Repeat,
+  RotateCcw,
+  Save,
+  Square,
+  Trash2,
+} from 'lucide-react';
 import { playEvents } from './audio';
 import type { Voice } from './audio';
 import { buildComposerScore, composerTemplates as templates } from './composer-model';
@@ -7,9 +21,45 @@ import type { BassChord, ComposerDraft, ComposerNote } from './composer-model';
 import { barBeats, jianpuEvents, jianpuToMusicXml, measureBeats, measures, mergeParts, parseJianpu } from './jianpu';
 import { JianpuLine } from './LessonWidgets';
 import { StaffSvg } from './StaffSvg';
+import { renderEventsToWav } from './wav-export';
 import { useLearningActions, useStudyClock } from './learning';
 
 const STORAGE_KEY = 'yinxu.composer.draft.v1';
+const LIBRARY_KEY = 'yinxu.composer.library.v1';
+
+interface SavedWork {
+  id: string;
+  updatedAt: string;
+  draft: ComposerDraft;
+}
+
+function loadLibrary(): SavedWork[] {
+  try {
+    const raw = localStorage.getItem(LIBRARY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      item =>
+        item &&
+        typeof item.id === 'string' &&
+        item.draft &&
+        typeof item.draft.title === 'string' &&
+        Array.isArray(item.draft.notes),
+    );
+  } catch {
+    return [];
+  }
+}
+
+function persistLibrary(list: SavedWork[]) {
+  try {
+    localStorage.setItem(LIBRARY_KEY, JSON.stringify(list));
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const chordChoices: { id: BassChord; label: string }[] = [
   { id: '', label: '无' },
@@ -69,7 +119,10 @@ const formatPill = (note: ComposerNote) => {
 export function ComposerWidget() {
   const { notify, exercise } = useLearningActions();
   const [draft, setDraft] = useState<ComposerDraft>(loadDraft);
+  const [library, setLibrary] = useState<SavedWork[]>(loadLibrary);
+  const [activeWorkId, setActiveWorkId] = useState<string | null>(null);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  const staffContainerRef = useRef<HTMLDivElement>(null);
   const [octave, setOctave] = useState<-1 | 0 | 1>(0);
   const [accidental, setAccidental] = useState<'' | '#' | 'b'>('');
   const [beats, setBeats] = useState<ComposerNote['beats']>(1);
@@ -191,6 +244,7 @@ export function ComposerWidget() {
         event.ctrlKey ||
         event.metaKey ||
         event.altKey ||
+        document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]') ||
         (event.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]')
       )
         return;
@@ -239,10 +293,146 @@ export function ComposerWidget() {
   function saveDraft() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(draft));
-      notify('乐谱草稿已保存到当前浏览器。');
     } catch {
-      notify('浏览器未允许保存草稿，可直接导出 MusicXML 文件备份。');
+      // ignore draft mirror error
     }
+    const now = new Date().toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' });
+    const id = activeWorkId ?? `work-${Date.now()}`;
+    const entry: SavedWork = {
+      id,
+      updatedAt: now,
+      draft: { ...draft, notes: [...draft.notes], bass: [...draft.bass] },
+    };
+    const next = [entry, ...library.filter(item => item.id !== id)].slice(0, 24);
+    setLibrary(next);
+    setActiveWorkId(id);
+    if (persistLibrary(next)) notify(`已保存到“我的作品集”（共 ${next.length} 首）。`);
+    else notify('浏览器未允许本地存储，可直接导出 .wav 或 .musicxml 文件备份。');
+  }
+
+  function createNewWork() {
+    halt();
+    setSelectedIndex(null);
+    setActiveWorkId(null);
+    setDraft({
+      title: `新旋律 ${library.length + 1}`,
+      key: 'C',
+      meter: 4,
+      tempo: 84,
+      instrument: 'piano',
+      notes: [],
+      bass: [],
+    });
+  }
+
+  function openWork(work: SavedWork) {
+    halt();
+    setSelectedIndex(null);
+    setActiveWorkId(work.id);
+    setDraft(work.draft);
+    notify(`已载入作品「${work.draft.title || '未命名旋律'}」。`);
+  }
+
+  function deleteWork(id: string) {
+    const next = library.filter(item => item.id !== id);
+    setLibrary(next);
+    persistLibrary(next);
+    if (activeWorkId === id) setActiveWorkId(null);
+    notify('已从作品集删除。');
+  }
+
+  function exportWav() {
+    if (!draft.notes.length) return;
+    try {
+      const wavBytes = renderEventsToWav(events, draft.tempo, draft.instrument, 22050);
+      const blob = new Blob([wavBytes.buffer as ArrayBuffer], { type: 'audio/wav' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${(draft.title || '我的旋律').replace(/[\\/:*?"<>|]/g, '_')}.wav`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      notify('已导出 .wav 音频文件，手机和电脑均可直接播放或分享给朋友！');
+    } catch {
+      notify('导出音频失败，请先确认乐谱中有有效音符。');
+    }
+  }
+
+  function exportStaffPng() {
+    const svg = staffContainerRef.current?.querySelector('svg.staff-svg') as SVGSVGElement | null;
+    if (!svg) {
+      notify('请先打开“显示五线谱”再导出乐谱图片。');
+      return;
+    }
+    const vb = svg.viewBox.baseVal;
+    const svgW = Math.max(600, Math.round(vb.width || 680));
+    const svgH = Math.max(120, Math.round(vb.height || 140));
+    const clone = svg.cloneNode(true) as SVGSVGElement;
+    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    clone.setAttribute('width', String(svgW));
+    clone.setAttribute('height', String(svgH));
+    // Inline critical staff SVG styles so exported standalone SVG/PNG matches on-screen rendering.
+    const styleEl = document.createElementNS('http://www.w3.org/2000/svg', 'style');
+    styleEl.textContent = `
+      svg { color: #3a4f38; font-family: 'Segoe UI', Arial, sans-serif; }
+      .staff-line { stroke: #9aa790; stroke-width: 1; }
+      .staff-barline { stroke: #6a7c60; stroke-width: 1.25; }
+      .staff-ledger { stroke: #76886c; stroke-width: 1.2; }
+      .staff-key-sig { font-size: 13px; fill: #435a3d; font-weight: 600; }
+      .staff-time-sig text { font-size: 15px; font-weight: 700; fill: #3c5337; }
+      .staff-head.filled { fill: #3a4f38; }
+      .staff-head.hollow { fill: #fefefa; stroke: #3a4f38; stroke-width: 1.7; }
+      .staff-stem { stroke: #3a4f38; stroke-width: 1.45; }
+      .staff-accidental { font-size: 12px; fill: #3a4f38; }
+      .staff-mark rect { fill: #eef3e8; stroke: #a8bc9a; }
+      .staff-mark text { font-size: 10px; font-weight: 700; fill: #3e593a; }
+    `;
+    clone.insertBefore(styleEl, clone.firstChild);
+
+    const svgData = new XMLSerializer().serializeToString(clone);
+    const svgBlob = new Blob([svgData], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(svgBlob);
+    const img = new window.Image();
+    img.onload = () => {
+      const scale = 2;
+      const padX = 36;
+      const headerH = 74;
+      const padBottom = 34;
+      const canvas = document.createElement('canvas');
+      canvas.width = (svgW + padX * 2) * scale;
+      canvas.height = (svgH + headerH + padBottom) * scale;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        URL.revokeObjectURL(url);
+        return;
+      }
+      ctx.scale(scale, scale);
+      ctx.fillStyle = '#fefefa';
+      ctx.fillRect(0, 0, svgW + padX * 2, svgH + headerH + padBottom);
+      ctx.fillStyle = '#344c30';
+      ctx.font = '600 20px Georgia, "Microsoft YaHei", serif';
+      ctx.fillText(draft.title || '未命名旋律', padX, 34);
+      ctx.fillStyle = '#75896b';
+      ctx.font = '12px "Segoe UI", "Microsoft YaHei", sans-serif';
+      ctx.fillText(`1=${draft.key}  ·  ${draft.meter}/4 拍  ·  ${draft.tempo} BPM  ·  音序简谱写谱台`, padX, 56);
+      ctx.drawImage(img, padX, headerH, svgW, svgH);
+      URL.revokeObjectURL(url);
+      canvas.toBlob(pngBlob => {
+        if (!pngBlob) return;
+        const pngUrl = URL.createObjectURL(pngBlob);
+        const link = document.createElement('a');
+        link.href = pngUrl;
+        link.download = `${(draft.title || '我的旋律').replace(/[\\/:*?"<>|]/g, '_')}.png`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(pngUrl), 1000);
+        notify('已导出高清五线谱图片（.png），可直接发给朋友或打印！');
+      }, 'image/png');
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      notify('乐谱图片渲染失败，请改用 MusicXML 导出。');
+    };
+    img.src = url;
   }
 
   function exportXml() {
@@ -502,11 +692,23 @@ export function ComposerWidget() {
         <div className="jp-actions">
           <button className="button outline small" onClick={saveDraft}>
             <Save size={14} />
-            保存草稿
+            保存到作品集
+          </button>
+          <button className="button outline small" onClick={exportWav} disabled={!draft.notes.length}>
+            <Headphones size={14} />
+            导出 .wav 音频
+          </button>
+          <button
+            className="button outline small"
+            onClick={exportStaffPng}
+            disabled={!draft.notes.length || !showStaff}
+          >
+            <ImageIcon size={14} />
+            导出乐谱图
           </button>
           <button className="button outline small" onClick={exportXml} disabled={!draft.notes.length}>
             <Download size={14} />
-            导出 MusicXML
+            MusicXML
           </button>
           <button className="button primary small" onClick={togglePlay}>
             {playing ? <Square size={14} /> : <Play size={14} />}
@@ -514,6 +716,43 @@ export function ComposerWidget() {
           </button>
         </div>
       </div>
+
+      <section className="composer-library" aria-label="我的本地作品集">
+        <div className="composer-library-head">
+          <span>
+            <FolderOpen size={14} />
+            我的作品集（{library.length} 首）
+          </span>
+          <button type="button" className="text-button" onClick={createNewWork}>
+            <Plus size={13} />
+            新建空白作品
+          </button>
+        </div>
+        {library.length > 0 ? (
+          <div className="composer-library-list">
+            {library.map(work => (
+              <div key={work.id} className={`composer-work-pill ${activeWorkId === work.id ? 'active' : ''}`}>
+                <button type="button" onClick={() => openWork(work)}>
+                  <strong>{work.draft.title || '未命名旋律'}</strong>
+                  <small>
+                    1={work.draft.key} · {work.draft.notes.length} 音 · {work.updatedAt}
+                  </small>
+                </button>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label={`删除作品 ${work.draft.title}`}
+                  onClick={() => deleteWork(work.id)}
+                >
+                  <Trash2 size={13} />
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="composer-library-empty">点“保存到作品集”可保存多首自己的旋律，随时切换修改并导出 .wav 分享。</p>
+        )}
+      </section>
 
       <div className="composer-bass-row" role="group" aria-label="每小节简易低音和弦伴奏">
         <span>每小节低音伴奏：</span>
@@ -570,7 +809,7 @@ export function ComposerWidget() {
           <JianpuLine score={parsed} active={activeRight} />
         )}
         {showStaff && (
-          <div className="score-preview">
+          <div className="score-preview" ref={staffContainerRef}>
             <StaffSvg
               score={parsed}
               left={parsedLeft}

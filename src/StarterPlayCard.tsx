@@ -64,6 +64,7 @@ export function StarterPlayCard({ go }: { go: (path: string) => void }) {
     if (dismissed) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
       const tag = (event.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (/^[1-7]$/.test(event.key)) {

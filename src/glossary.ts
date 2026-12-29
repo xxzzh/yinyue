@@ -653,3 +653,66 @@ export function detectLessonTerms(text: string, limit = 8): GlossaryTerm[] {
   scored.sort((a, b) => b.score - a.score);
   return scored.slice(0, limit).map(entry => entry.item);
 }
+
+export type GlossarySegment = { kind: 'text'; text: string } | { kind: 'term'; text: string; term: GlossaryTerm };
+
+// Build a deterministic longest-first regex of unambiguous music terms (>= 2 chars) for inline prose tooltips.
+const inlineLookup = new Map<string, GlossaryTerm>();
+for (const item of glossaryTerms) {
+  const core = item.term.replace(/（[^）]*）/g, '').trim();
+  const candidates = [
+    ...core.split(/[/、\s]+/).map(s => s.trim()),
+    ...(item.aliases ?? []).filter(
+      a =>
+        ![
+          '速度',
+          '循环',
+          '静音',
+          '度数',
+          '力度',
+          '强弱',
+          '呼吸',
+          '换气',
+          '共鸣',
+          '分解',
+          '黑键',
+          '韵味',
+          '长音',
+          '读谱',
+          '听音',
+          '听辨',
+          '练耳',
+          '和弦',
+        ].includes(a),
+    ),
+  ].filter(word => word.length >= 2 && !/^[0-9=.+-]+$/.test(word));
+  for (const word of candidates) {
+    const key = word.toLowerCase();
+    if (!inlineLookup.has(key)) inlineLookup.set(key, item);
+  }
+}
+const inlineKeywords = [...inlineLookup.keys()].sort((a, b) => b.length - a.length);
+const inlineRegex = new RegExp(
+  `(${inlineKeywords.map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`,
+  'gi',
+);
+
+/** Splits prose into plain text and first-occurrence clickable glossary terms (non-noisy). */
+export function annotateGlossaryTerms(text: string, seen: Set<string> = new Set()): GlossarySegment[] {
+  if (!text) return [];
+  const segments: GlossarySegment[] = [];
+  let cursor = 0;
+  inlineRegex.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = inlineRegex.exec(text)) !== null) {
+    const matchedText = match[0];
+    const term = inlineLookup.get(matchedText.toLowerCase());
+    if (!term || seen.has(term.id)) continue;
+    if (match.index > cursor) segments.push({ kind: 'text', text: text.slice(cursor, match.index) });
+    segments.push({ kind: 'term', text: matchedText, term });
+    seen.add(term.id);
+    cursor = match.index + matchedText.length;
+  }
+  if (cursor < text.length) segments.push({ kind: 'text', text: text.slice(cursor) });
+  return segments;
+}

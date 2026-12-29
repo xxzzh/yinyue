@@ -10,7 +10,9 @@
 - `src/state.tsx`：本地持久化、统一活跃计时与提示信息；学习秒数采用 30 秒节流聚合（并在暂停、`visibilitychange`/`pagehide` 时立即落盘），并拆分 `LearningActionsContext` 与 `LearningContext`，避免纯交互工具随计时每秒重渲染。
 - `src/learning.ts`：稳定的 React Context 与 hooks（`useLearning` / `useLearningActions`），和组件导出分离以支持开发热更新。
 - `src/search-engine.ts` 与 `src/CommandPalette.tsx`：全局 `Ctrl+K` 瞬时聚合搜索，覆盖 1,534 节课程、203 门课程/乐器、48 条音乐术语、18 项练习工具与 6 首完整入门曲目，支持常见中文乐理同义词直达。
-- `src/glossary.ts`、`src/GlossaryPage.tsx` 与 `src/GlossaryDrawer.tsx`：面向零基础的大白话音乐术语词典（48 条，分 6 类，部分附原生 Web Audio 一键声音示范），支持独立词典页查阅、`Ctrl+K` 直查，以及在全屏专注阅读器顶栏打开“术语速查”抽屉自动识别本课出现的术语。
+- `src/glossary.ts`、`src/GlossaryPage.tsx`、`src/GlossaryDrawer.tsx` 与 `src/GlossaryText.tsx`：面向零基础的大白话音乐术语词典（48 条，分 6 类，部分附原生 Web Audio 一键声音示范），支持独立词典页、`Ctrl+K` 直查、课内顶栏“术语速查”抽屉自动识别本课术语，以及课内正文首次出现术语的**原地点击浮窗解释与试听**。
+- `src/wav-export.ts` 与 `src/ComposerWidget.tsx`：简谱写谱台支持多首本地作品集管理、零依赖纯前端 16-bit PCM `.wav` 音频导出、2× 高清五线谱 `.png` 图片导出以及 `.musicxml` 导出。
+- `src/repertoire.ts` 与 `src/RepertoireWidget.tsx`：16 首完整公版/传统入门曲库，支持按难度/乐器筛选、A–B 小节慢速循环以及**“弹对才前进”跟弹模式**（屏幕键盘 / 电脑键盘 / Web MIDI）。
 - `src/StarterPlayCard.tsx`：首次进入首页时的 10 秒可发声弹奏引导条（直接点击或敲 1–7 键弹出《小星星》第一句），学完第 1 课后自动切回日常复习视图。
 - `src/Tools.tsx`：钢琴、吉他、听音、节拍器、视唱、乐谱等工具。
 - `src/midi.ts`：可独立测试的 MIDI 连接生命周期；合并等待中的权限请求，卸载后忽略返回结果，按设备状态增删本页事件监听，不覆盖其他监听者。

@@ -98,7 +98,7 @@ export function PianoTool({ compact = false }: { compact?: boolean }) {
         (event.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]')
       )
         return;
-      const modal = document.querySelector('dialog[open]');
+      const modal = document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]');
       if (modal && toolRef.current && !modal.contains(toolRef.current)) return;
       const key = keyboardKeys.find(item => item.key === event.key.toLowerCase());
       if (key) {

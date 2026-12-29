@@ -8,7 +8,6 @@ import {
   ChevronRight,
   Clock3,
   ListMusic,
-  Sparkles,
   Volume2,
   VolumeX,
   X,
@@ -21,6 +20,7 @@ import { InstrumentImage } from './InstrumentImage';
 import { instrumentImages } from './instrument-images';
 import { useLearning, useStudyClock } from './learning';
 import { LoadBoundary } from './LoadBoundary';
+import { GlossaryProse } from './GlossaryText';
 import {
   corePortfolioPath,
   findLine,
@@ -377,25 +377,19 @@ export function LessonReader({ id, go }: { id: string; go: (path: string) => voi
                 )}
                 <span>{completedSet.has(lesson.id) ? '已完成 · 复习中' : place ? '学习路线课程' : '零基础入门'}</span>
               </div>
-              <p className="lesson-intro">{lesson.intro}</p>
-              {instrumentImages[course.id] && (
-                <Suspense fallback={<InstrumentImage track={course.id} />}>
-                  <InstrumentFigure track={course.id} />
-                </Suspense>
-              )}
-              {lesson.sections.map(section => (
-                <section className="article-section" key={section.title}>
-                  <h2>{section.title}</h2>
-                  <p>{section.body}</p>
-                </section>
-              ))}
-              <div className="takeaway">
-                <Sparkles size={18} />
-                <div>
-                  <strong>带走这一个小知识</strong>
-                  <p>{lesson.takeaway}</p>
-                </div>
-              </div>
+              <GlossaryProse
+                intro={lesson.intro}
+                sections={lesson.sections}
+                takeaway={lesson.takeaway}
+                figure={
+                  instrumentImages[course.id] ? (
+                    <Suspense fallback={<InstrumentImage track={course.id} />}>
+                      <InstrumentFigure track={course.id} />
+                    </Suspense>
+                  ) : undefined
+                }
+                onOpenGlossary={go}
+              />
               <Suspense fallback={null}>
                 <LessonSources courseId={course.id} />
               </Suspense>
