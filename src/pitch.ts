@@ -69,3 +69,19 @@ export function matchesTarget(reading: NoteReading, target: string, tolerance = 
   if (midi === null || Math.abs(reading.cents) > tolerance) return false;
   return anyOctave ? (reading.midi - midi) % 12 === 0 : reading.midi === midi;
 }
+
+/**
+ * Matches a microphone pitch reading against a written target note, supporting transposing instruments
+ * such as B♭ hulusi / clarinet (-2 semitones), G hulusi / dizi (-5), or F hulusi / dizi (-7).
+ */
+export function matchesTargetTransposed(
+  reading: NoteReading,
+  target: string,
+  { tolerance = 35, anyOctave = true, transposeSemitones = 0 } = {},
+) {
+  const writtenMidi = Note.midi(target);
+  if (writtenMidi === null || Math.abs(reading.cents) > tolerance) return false;
+  const expectedSoundingMidi = writtenMidi + transposeSemitones;
+  if (anyOctave) return (((reading.midi - expectedSoundingMidi) % 12) + 12) % 12 === 0;
+  return reading.midi === expectedSoundingMidi;
+}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Keyboard, Piano, RotateCcw, Sparkles, Volume2 } from 'lucide-react';
+import { Check, HelpCircle, Keyboard, Mic, MicOff, Piano, RotateCcw, Sparkles, Volume2 } from 'lucide-react';
 import { Note } from 'tonal';
 import { playEvents, playNote } from './audio';
 import { jianpuPitch, measures, parseJianpu, parseSequence } from './jianpu';
@@ -7,6 +7,8 @@ import type { Jianpu, JianpuNote } from './jianpu';
 import { JianpuLine, JianpuWidget, TabWidget } from './LessonWidgets';
 import { StaffSvg } from './StaffSvg';
 import { createMidiConnection } from './midi';
+import { detectPitch, matchesTargetTransposed, nearestNote } from './pitch';
+import type { NoteReading } from './pitch';
 import { repertoirePieces } from './repertoire';
 import type { RepertoirePiece } from './repertoire';
 import { useLearningActions, useStudyClock } from './learning';
@@ -27,6 +29,13 @@ const computerKeyMap: Record<string, string> = {
   j: 'B4',
   k: 'C5',
 };
+
+const transposePresets = [
+  { semitones: 0, label: 'C 调 / 原调（钢琴、吉他、古筝、卡林巴、竖笛、C 调葫芦丝、清唱）' },
+  { semitones: -2, label: '降 B 调乐器（降 B 调葫芦丝 / 萨克斯 / 单簧管）' },
+  { semitones: -5, label: 'G 调乐器（G 调葫芦丝 / G 调竹笛）' },
+  { semitones: -7, label: 'F 调乐器（F 调葫芦丝 / F 调竹笛）' },
+];
 
 interface WaitNoteTarget {
   tokenIndex: number;
@@ -67,7 +76,6 @@ function buildKeyRange(targets: WaitNoteTarget[]): { midi: number; note: string;
   const midis = targets.map(t => t.midi);
   let minMidi = Math.max(48, Math.min(...midis) - 2);
   let maxMidi = Math.min(88, Math.max(...midis) + 2);
-  // Ensure range starts and ends on a white key for clean keyboard rendering.
   const isBlack = (m: number) => [1, 3, 6, 8, 10].includes(m % 12);
   while (isBlack(minMidi) && minMidi > 48) minMidi -= 1;
   while (isBlack(maxMidi) && maxMidi < 88) maxMidi += 1;
@@ -78,7 +86,7 @@ function buildKeyRange(targets: WaitNoteTarget[]): { midi: number; note: string;
   return keys;
 }
 
-/** Wait-mode ("弹对才前进") interactive slow practice for any jianpu repertoire piece. */
+/** Wait-mode ("弹对才前进") interactive slow practice supporting screen keyboard, computer keys, MIDI, and local Microphone. */
 function RepertoireWaitMode({ piece, onNextPiece }: { piece: RepertoirePiece; onNextPiece: () => void }) {
   const { exercise, notify } = useLearningActions();
   const example = piece.jianpu!;
@@ -102,11 +110,23 @@ function RepertoireWaitMode({ piece, onNextPiece }: { piece: RepertoirePiece; on
   const [attempts, setAttempts] = useState(0);
   const [wrongMidi, setWrongMidi] = useState<number | null>(null);
   const [statusMsg, setStatusMsg] = useState(
-    '照着亮绿灯的琴键弹（支持鼠标、键盘 1–7 / A–K 或 MIDI 琴），弹对自动走下一音。',
+    '支持屏幕键盘、电脑 1–7 / A–K、USB MIDI 电子琴，以及麦克风收音（葫芦丝 / 吉他 / 古筝 / 竖笛 / 清唱），弹/吹对自动走下一音。',
   );
   const [midiState, setMidiState] = useState('');
+  const [showHookupGuide, setShowHookupGuide] = useState(false);
+
+  // Microphone live pitch-detection state
+  const [micActive, setMicActive] = useState(false);
+  const [micBusy, setMicBusy] = useState(false);
+  const [micReading, setMicReading] = useState<NoteReading | null>(null);
+  const [micHoldPct, setMicHoldPct] = useState(0);
+  const [anyOctave, setAnyOctave] = useState(true);
+  const [transposeSemitones, setTransposeSemitones] = useState(0);
+
   const flashTimer = useRef<number | null>(null);
   const midiRef = useRef<{ toggle(): Promise<void>; dispose(): void } | null>(null);
+  const micCleanupRef = useRef<(() => void) | null>(null);
+  const micMountedRef = useRef(true);
 
   useStudyClock(true);
 
@@ -117,13 +137,16 @@ function RepertoireWaitMode({ piece, onNextPiece }: { piece: RepertoirePiece; on
   const done = targets.length > 0 && cursor >= targets.length;
   const current = done ? undefined : targets[cursor];
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    micMountedRef.current = true;
+    return () => {
+      micMountedRef.current = false;
       if (flashTimer.current) window.clearTimeout(flashTimer.current);
       midiRef.current?.dispose();
-    },
-    [],
-  );
+      micCleanupRef.current?.();
+      micCleanupRef.current = null;
+    };
+  }, []);
 
   const resetRun = useCallback(
     (nextFrom = safeFrom, nextTo = safeTo) => {
@@ -133,22 +156,21 @@ function RepertoireWaitMode({ piece, onNextPiece }: { piece: RepertoirePiece; on
       setHits(0);
       setAttempts(0);
       setWrongMidi(null);
-      setStatusMsg('照着亮绿灯的琴键弹，弹对自动走下一音。');
+      setMicHoldPct(0);
+      setStatusMsg('照着亮绿灯的音符弹或吹，对准后自动跳到下一音。');
     },
     [safeFrom, safeTo],
   );
 
-  const handleMidiNote = useCallback(
-    (midi: number) => {
-      const noteName = Note.fromMidi(midi) || 'C4';
-      void playNote(noteName, example.instrument ?? 'piano');
-      if (!current) return;
+  const advanceCorrect = useCallback(
+    (playConfirmSound: boolean, soundNote?: string) => {
+      if (playConfirmSound && soundNote) void playNote(soundNote, example.instrument ?? 'piano');
       setAttempts(a => a + 1);
-      if (midi === current.midi) {
-        setHits(h => h + 1);
-        setWrongMidi(null);
-        const nextIdx = cursor + 1;
-        setCursor(nextIdx);
+      setHits(h => h + 1);
+      setWrongMidi(null);
+      setMicHoldPct(0);
+      setCursor(prev => {
+        const nextIdx = prev + 1;
         if (nextIdx >= targets.length) {
           exercise();
           setStatusMsg('整段跟弹完成！你已经稳稳弹完每一个音。');
@@ -159,7 +181,21 @@ function RepertoireWaitMode({ piece, onNextPiece }: { piece: RepertoirePiece; on
           const upcoming = targets[nextIdx];
           setStatusMsg(`很好！下一音：简谱 ${upcoming.degree} (${solfege[upcoming.degree]} · ${upcoming.pitch})`);
         }
+        return nextIdx;
+      });
+    },
+    [example.instrument, exercise, targets],
+  );
+
+  const handleMidiNote = useCallback(
+    (midi: number) => {
+      const noteName = Note.fromMidi(midi) || 'C4';
+      void playNote(noteName, example.instrument ?? 'piano');
+      if (!current) return;
+      if (midi === current.midi) {
+        advanceCorrect(false);
       } else {
+        setAttempts(a => a + 1);
         setWrongMidi(midi);
         if (flashTimer.current) window.clearTimeout(flashTimer.current);
         flashTimer.current = window.setTimeout(() => setWrongMidi(null), 420);
@@ -167,13 +203,20 @@ function RepertoireWaitMode({ piece, onNextPiece }: { piece: RepertoirePiece; on
         setStatusMsg(`刚刚弹的是 ${noteName}（${dir}）—— 当前需要弹 ${current.degree} (${current.pitch})。`);
       }
     },
-    [current, cursor, example.instrument, exercise, targets],
+    [advanceCorrect, current, example.instrument],
   );
 
   const latestHandler = useRef(handleMidiNote);
+  const latestAdvance = useRef(advanceCorrect);
+  const latestTargetRef = useRef(current);
+  const latestMicOpts = useRef({ anyOctave, transposeSemitones });
+
   useEffect(() => {
     latestHandler.current = handleMidiNote;
-  }, [handleMidiNote]);
+    latestAdvance.current = advanceCorrect;
+    latestTargetRef.current = current;
+    latestMicOpts.current = { anyOctave, transposeSemitones };
+  }, [handleMidiNote, advanceCorrect, current, anyOctave, transposeSemitones]);
 
   // Computer keyboard support: 1-7 plays the scale degree matching the target's octave when exact degree matches, A-K plays C4-C5.
   useEffect(() => {
@@ -219,7 +262,7 @@ function RepertoireWaitMode({ piece, onNextPiece }: { piece: RepertoirePiece; on
 
   function connectMidi() {
     if (!('requestMIDIAccess' in navigator)) {
-      notify('当前浏览器不支持 Web MIDI，可直接用屏幕或电脑键盘跟弹。');
+      notify('当前浏览器不支持 Web MIDI，请使用 Chrome/Edge，或开启麦克风收音。');
       return;
     }
     if (!midiRef.current) {
@@ -235,6 +278,132 @@ function RepertoireWaitMode({ piece, onNextPiece }: { piece: RepertoirePiece; on
       );
     }
     void midiRef.current.toggle();
+  }
+
+  async function toggleMic() {
+    if (micActive) {
+      micCleanupRef.current?.();
+      micCleanupRef.current = null;
+      setMicActive(false);
+      setMicReading(null);
+      setMicHoldPct(0);
+      return;
+    }
+    if (micBusy) return;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      notify('当前浏览器不支持麦克风权限，请使用 Chrome / Edge / Safari 并通过本机或 HTTPS 访问。');
+      return;
+    }
+    setMicBusy(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      });
+      if (!micMountedRef.current) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      const AudioCtor =
+        window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const audioCtx = new AudioCtor();
+      await audioCtx.resume();
+      const source = audioCtx.createMediaStreamSource(stream);
+      const analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 2048;
+      source.connect(analyser);
+
+      const buffer = new Float32Array(analyser.fftSize);
+      let frameId = 0;
+      let holdStart = 0;
+      let cooldownUntil = 0;
+      let rearmed = true;
+      let quietSince = 0;
+      let prevRms = 0;
+      let lastMatchedMidi: number | null = null;
+      let lastUiUpdate = 0;
+      let stopped = false;
+
+      const tick = (now: number) => {
+        if (stopped) return;
+        analyser.getFloatTimeDomainData(buffer);
+        let sq = 0;
+        for (let i = 0; i < buffer.length; i++) sq += buffer[i] * buffer[i];
+        const rms = Math.sqrt(sq / buffer.length);
+        const pitch = detectPitch(buffer, audioCtx.sampleRate, { min: 75, max: 1600, threshold: 0.16 });
+        const target = latestTargetRef.current;
+        const { anyOctave: looseOct, transposeSemitones: semi } = latestMicOpts.current;
+
+        if (!pitch || pitch.clarity < 0.78) {
+          holdStart = 0;
+          if (!quietSince) quietSince = now;
+          if (now - quietSince > 85) rearmed = true;
+          if (now - lastUiUpdate > 80) {
+            lastUiUpdate = now;
+            setMicReading(null);
+            setMicHoldPct(0);
+          }
+        } else {
+          quietSince = 0;
+          const reading = nearestNote(pitch.frequency);
+          // Re-arm repeated identical notes either after a brief breath/silence or a clear fresh attack surge.
+          if (!rearmed) {
+            const differentNote = lastMatchedMidi !== null && Math.abs(reading.midi - lastMatchedMidi) >= 1;
+            const freshAttack = rms > Math.max(0.035, prevRms * 1.55) && now > cooldownUntil;
+            if (differentNote || freshAttack) rearmed = true;
+          }
+
+          if (
+            rearmed &&
+            target &&
+            now >= cooldownUntil &&
+            matchesTargetTransposed(reading, target.pitch, {
+              tolerance: 38,
+              anyOctave: looseOct,
+              transposeSemitones: semi,
+            })
+          ) {
+            if (!holdStart) holdStart = now;
+            const elapsed = now - holdStart;
+            const pct = Math.min(100, Math.round((elapsed / 130) * 100));
+            if (elapsed >= 130) {
+              holdStart = 0;
+              rearmed = false;
+              lastMatchedMidi = reading.midi;
+              cooldownUntil = now + 220;
+              latestAdvance.current(false);
+            } else if (now - lastUiUpdate > 50) {
+              lastUiUpdate = now;
+              setMicReading(reading);
+              setMicHoldPct(pct);
+            }
+          } else {
+            holdStart = 0;
+            if (now - lastUiUpdate > 80) {
+              lastUiUpdate = now;
+              setMicReading(reading);
+              setMicHoldPct(0);
+            }
+          }
+        }
+        prevRms = rms;
+        frameId = requestAnimationFrame(tick);
+      };
+
+      frameId = requestAnimationFrame(tick);
+      micCleanupRef.current = () => {
+        stopped = true;
+        cancelAnimationFrame(frameId);
+        source.disconnect();
+        stream.getTracks().forEach(track => track.stop());
+        void audioCtx.close();
+      };
+      setMicActive(true);
+      setStatusMsg('麦克风已就绪！对着麦克风吹奏、弹奏或唱出亮绿灯的音符即可前进（声音仅本地处理）。');
+    } catch {
+      notify('未能打开麦克风，请在浏览器地址栏允许麦克风权限后再试。');
+    } finally {
+      if (micMountedRef.current) setMicBusy(false);
+    }
   }
 
   const whiteKeys = keys.filter(k => !k.black);
@@ -254,7 +423,7 @@ function RepertoireWaitMode({ piece, onNextPiece }: { piece: RepertoirePiece; on
                 第 {cursor + 1} / {targets.length} 音 · 第 {current.bar} 小节
               </span>
               <strong>
-                请弹：简谱 {current.degree}（{solfege[current.degree]} · {current.pitch}）
+                请弹/吹：简谱 {current.degree}（{solfege[current.degree]} · {current.pitch}）
               </strong>
             </>
           ) : null}
@@ -296,12 +465,89 @@ function RepertoireWaitMode({ piece, onNextPiece }: { piece: RepertoirePiece; on
             <RotateCcw size={14} />
             重头跟弹
           </button>
+          <button
+            type="button"
+            className={`button small ${micActive ? 'recording' : 'outline'}`}
+            disabled={micBusy}
+            onClick={() => void toggleMic()}
+          >
+            {micActive ? <MicOff size={14} /> : <Mic size={14} />}
+            {micActive ? '关闭麦克风' : micBusy ? '连接中…' : '麦克风跟弹'}
+          </button>
           <button type="button" className="text-button" onClick={connectMidi}>
             <Piano size={14} />
             {midiState || '连接 MIDI 琴'}
           </button>
+          <button
+            type="button"
+            className="text-button"
+            aria-expanded={showHookupGuide}
+            onClick={() => setShowHookupGuide(v => !v)}
+          >
+            <HelpCircle size={14} />
+            怎么连实体乐器？
+          </button>
         </div>
       </div>
+
+      {showHookupGuide && (
+        <section className="hookup-guide" aria-label="实体乐器连接指南">
+          <div>
+            <strong>1. 电子琴 / 电钢琴 / MIDI 键盘（最稳最准）</strong>
+            <p>
+              用一根 USB 线（琴背 <code>USB TO HOST</code> 接口 → 电脑 USB；老式 5 针圆口配 USB-MIDI 转接线），在 Chrome
+              或 Edge 点上方“连接 MIDI 琴”，不受环境杂音干扰。
+            </p>
+          </div>
+          <div>
+            <strong>2. 葫芦丝 / 竖笛 / 古筝 / 吉他 / 卡林巴 / 清唱</strong>
+            <p>
+              无需线材！直接点上方“麦克风跟弹”，用电脑或手机麦克风收音（声音仅在本地计算音高、绝不上传）。若使用降 B
+              调/G 调/F 调葫芦丝或竹笛，打开麦克风后在下方选对应调性即可。
+            </p>
+          </div>
+          <div>
+            <strong>3. 手边没琴？电脑键盘直接练</strong>
+            <p>直接敲数字键 1–7（对应简谱 do–si）或字母键 A–K（钢琴键），或直接点下方屏幕琴键。</p>
+          </div>
+        </section>
+      )}
+
+      {micActive && (
+        <div className="mic-wait-strip" aria-label="麦克风收音状态与移调设置">
+          <div className="mic-wait-live">
+            <span className="status-dot" />
+            <strong>
+              {micReading
+                ? `听到：${micReading.note}（${micReading.cents > 0 ? `+${micReading.cents}` : micReading.cents} 音分）`
+                : '等待清晰单音…'}
+            </strong>
+            <div className="mic-hold-bar" aria-hidden="true">
+              <span style={{ width: `${micHoldPct}%` }} />
+            </div>
+          </div>
+          <div className="mic-wait-opts">
+            <label>
+              乐器定调
+              <select
+                aria-label="麦克风乐器定调适配"
+                value={transposeSemitones}
+                onChange={e => setTransposeSemitones(Number(e.target.value))}
+              >
+                {transposePresets.map(p => (
+                  <option key={p.semitones} value={p.semitones}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="mic-octave-toggle">
+              <input type="checkbox" checked={anyOctave} onChange={e => setAnyOctave(e.target.checked)} />
+              宽松八度（适配男女声与不同音区乐器）
+            </label>
+          </div>
+        </div>
+      )}
 
       <p className="wait-mode-status" role="status">
         {statusMsg}
@@ -352,7 +598,8 @@ function RepertoireWaitMode({ piece, onNextPiece }: { piece: RepertoirePiece; on
         </div>
         <p className="wait-kbd-tip">
           <Keyboard size={13} />
-          直接按亮绿灯的琴键，或敲电脑数字键 1–7（对应简谱唱名）/ 字母键 A–K；也可连接实体 MIDI 键盘。
+          直接按亮绿灯的琴键，或敲电脑数字键 1–7 / 字母键 A–K；也可连接实体 MIDI
+          电子琴或打开麦克风用葫芦丝、吉他、古筝、声乐实时跟弹。
         </p>
       </div>
 
@@ -382,7 +629,7 @@ const repertoireFilters = [
   { id: 'L2', label: 'L2 进阶' },
   { id: 'piano', label: '钢琴' },
   { id: 'guitar', label: '吉他' },
-  { id: 'folk', label: '古筝 / 民乐' },
+  { id: 'folk', label: '葫芦丝 / 古筝 / 民乐' },
   { id: 'portable', label: '卡林巴 / 竖笛 / 声乐' },
 ] as const;
 
@@ -399,7 +646,7 @@ export function RepertoireWidget() {
       if (filter === 'L1' || filter === 'L2') return item.stage === filter;
       if (filter === 'piano') return item.instruments.includes('钢琴');
       if (filter === 'guitar') return item.instruments.includes('吉他');
-      if (filter === 'folk') return /古筝|口笛/.test(item.instruments);
+      if (filter === 'folk') return /葫芦丝|古筝|口笛/.test(item.instruments);
       return /卡林巴|竖笛|声乐|尤克里里/.test(item.instruments);
     });
   }, [filter]);
@@ -425,8 +672,8 @@ export function RepertoireWidget() {
       </div>
       <p className="beginner-tip-bar">
         <strong>新手练曲三步：</strong>
-        先在“听示范慢练”里听熟旋律并开 75% 循环 → 切到<strong>“弹对才前进（跟弹模式）”</strong>
-        把每个音稳稳弹准，不用怕跟不上节拍！
+        先在“听示范慢练”里听熟旋律并开 75% 循环 → 切到<strong>“弹对才前进（跟弹模式）”</strong>，用键盘、USB
+        电子琴或麦克风（支持葫芦丝/吉他/古筝/清唱）稳稳练准每一个音！
       </p>
 
       <div className="repertoire-filter-row" role="group" aria-label="筛选练习曲目">

@@ -13,6 +13,7 @@ import {
 } from '../src/glossary.ts';
 import { buildComposerScore, composerTemplates } from '../src/composer-model.ts';
 import { encodeWavPcm16, renderEventsToSamples, renderEventsToWav } from '../src/wav-export.ts';
+import { matchesTargetTransposed, nearestNote } from '../src/pitch.ts';
 import { allLessons, courses, findCourse, findLesson, lessonCourse } from '../src/course-index.ts';
 import { findLine, isGradedInstrument, lessonPlace, lines } from '../src/curriculum.ts';
 import { allLessons as fullLessons } from '../src/data.ts';
@@ -234,5 +235,47 @@ test('pure-TS WAV exporter produces valid RIFF/WAVE PCM16 binaries with non-sile
   }
   const tiny = encodeWavPcm16(new Float32Array([0, 0.5, -0.5, 1, -1]), 22050);
   assert.equal(tiny.length, 54);
-  assert.ok(repertoirePieces.length >= 16);
+  assert.ok(repertoirePieces.length >= 20);
+});
+
+test('staff-layout computes publication-style eighth and sixteenth note beams cleanly', () => {
+  const score = parseJianpu('1=C 4/4 | 1_ 2_ 3_ 4_ 5__ 6__ 5__ 4__ 3. 2__ 1_ ||');
+  const layout = layoutStaff(score);
+  const bar = layout.systems[0].bars[0];
+  assert.ok(bar.upperBeams.length >= 3, `expected >= 3 beam groups, got ${bar.upperBeams.length}`);
+  // Every beamed note must have a finite aligned stemEndY and primary beam segment.
+  for (const group of bar.upperBeams) {
+    assert.ok(group.indices.length >= 2);
+    assert.ok(group.segments.some(seg => seg.level === 1));
+    for (const idx of group.indices) {
+      assert.equal(bar.upper[idx].beamed, true);
+      assert.ok(Number.isFinite(bar.upper[idx].stemEndY));
+    }
+  }
+  // 16th-note run must emit at least one secondary (level 2) beam segment.
+  assert.ok(bar.upperBeams.some(g => g.segments.some(seg => seg.level === 2)));
+
+  // Triplet beams all 3 notes together.
+  const tripletLayout = layoutStaff(parseJianpu('1=C 4/4 | {1_ 2_ 3_} 4 5 6 ||'));
+  assert.equal(tripletLayout.systems[0].bars[0].upperBeams.length, 1);
+  assert.equal(tripletLayout.systems[0].bars[0].upperBeams[0].indices.length, 3);
+});
+
+test('matchesTargetTransposed supports C, B-flat, G, and F instruments across octaves', () => {
+  // B-flat hulusi playing written C4 sounds Bb3 (233.08 Hz) -> transposeSemitones = -2.
+  const bb3 = nearestNote(233.08);
+  assert.equal(matchesTargetTransposed(bb3, 'C4', { transposeSemitones: -2, anyOctave: true }), true);
+  assert.equal(matchesTargetTransposed(bb3, 'C4', { transposeSemitones: -2, anyOctave: false }), true);
+  assert.equal(matchesTargetTransposed(bb3, 'C4', { transposeSemitones: 0, anyOctave: true }), false);
+
+  // G hulusi playing written C4 sounds G3 (196 Hz) -> transposeSemitones = -5.
+  const g4 = nearestNote(392.0);
+  assert.equal(matchesTargetTransposed(g4, 'C4', { transposeSemitones: -5, anyOctave: true }), true);
+  assert.equal(matchesTargetTransposed(g4, 'C4', { transposeSemitones: -5, anyOctave: false }), false);
+
+  // Out-of-tune reading (> tolerance cents) is rejected.
+  assert.equal(
+    matchesTargetTransposed({ note: 'C4', midi: 60, cents: 45 }, 'C4', { tolerance: 35, transposeSemitones: 0 }),
+    false,
+  );
 });

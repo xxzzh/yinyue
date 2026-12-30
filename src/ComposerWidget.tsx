@@ -383,6 +383,7 @@ export function ComposerWidget() {
       .staff-head.filled { fill: #3a4f38; }
       .staff-head.hollow { fill: #fefefa; stroke: #3a4f38; stroke-width: 1.7; }
       .staff-stem { stroke: #3a4f38; stroke-width: 1.45; }
+      .staff-beam { stroke: #3a4f38; stroke-linecap: butt; }
       .staff-accidental { font-size: 12px; fill: #3a4f38; }
       .staff-mark rect { fill: #eef3e8; stroke: #a8bc9a; }
       .staff-mark text { font-size: 10px; font-weight: 700; fill: #3e593a; }

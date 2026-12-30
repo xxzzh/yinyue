@@ -3,7 +3,7 @@ import { playNote } from './audio';
 import type { Voice } from './audio';
 import type { Jianpu } from './jianpu';
 import { keySignatureGlyphs, layoutStaff, LINE_GAP, STAFF_HEIGHT } from './staff-layout';
-import type { ClefKind, StaffEventItem } from './staff-layout';
+import type { ClefKind, StaffBeamGroup, StaffEventItem } from './staff-layout';
 
 const solfegeNames = ['', 'do', 're', 'mi', 'fa', 'sol', 'la', 'si'];
 const prettyPitch = (pitch: string) => pitch.replace('#', '♯').replace(/(?<=[A-G])b/, '♭');
@@ -132,7 +132,7 @@ function NoteGlyph({
     );
   }
   const stemX = item.stemDir === -1 ? item.x + 4.8 : item.x - 4.8;
-  const stemEndY = item.y + item.stemDir * 27;
+  const stemEndY = item.stemEndY ?? item.y + item.stemDir * 27;
   const tieDir = item.stemDir === -1 ? 1 : -1;
   return (
     <g
@@ -176,7 +176,7 @@ function NoteGlyph({
       {item.head !== 'whole' && (
         <>
           <line x1={stemX} y1={item.y} x2={stemX} y2={stemEndY} className="staff-stem" />
-          {item.flags >= 1 && (
+          {!item.beamed && item.flags >= 1 && (
             <path
               d={
                 item.stemDir === -1
@@ -189,7 +189,7 @@ function NoteGlyph({
               strokeLinecap="round"
             />
           )}
-          {item.flags === 2 && (
+          {!item.beamed && item.flags === 2 && (
             <path
               d={
                 item.stemDir === -1
@@ -211,6 +211,29 @@ function NoteGlyph({
           stroke="currentColor"
           strokeWidth="1.35"
         />
+      )}
+    </g>
+  );
+}
+
+function BeamLines({ beams }: { beams: StaffBeamGroup[] }) {
+  if (!beams.length) return null;
+  return (
+    <g className="staff-beams" aria-hidden="true">
+      {beams.map((group, gi) =>
+        group.segments.map((seg, si) => (
+          <line
+            key={`${gi}-${si}`}
+            x1={seg.x1}
+            y1={seg.y1}
+            x2={seg.x2}
+            y2={seg.y2}
+            className="staff-beam"
+            stroke="currentColor"
+            strokeWidth={seg.level === 1 ? 3.3 : 2.5}
+            strokeLinecap="butt"
+          />
+        )),
       )}
     </g>
   );
@@ -429,6 +452,7 @@ export function StaffSvg({
                       </g>
                     )}
                     <TupletBrackets items={bar.upper} />
+                    <BeamLines beams={bar.upperBeams} />
                     {bar.upper.map((item, idx) => (
                       <NoteGlyph
                         key={`u-${item.tokenIndex}`}
@@ -444,6 +468,7 @@ export function StaffSvg({
                     {bar.lower && (
                       <g transform={`translate(0, ${lowerOffset})`}>
                         <TupletBrackets items={bar.lower} />
+                        {bar.lowerBeams && <BeamLines beams={bar.lowerBeams} />}
                         {bar.lower.map((item, idx) => (
                           <NoteGlyph
                             key={`l-${item.tokenIndex}`}

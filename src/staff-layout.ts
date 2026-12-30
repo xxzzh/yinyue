@@ -76,10 +76,25 @@ export function keySignatureGlyphs(key: string, clef: ClefKind): { symbol: '♯'
   return flatSteps[clef].slice(0, -count).map(step => ({ symbol: '♭' as const, y: stepToY(step, clef) }));
 }
 
+export interface StaffBeamSegment {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  level: 1 | 2;
+}
+
+export interface StaffBeamGroup {
+  indices: number[];
+  stemDir: 1 | -1;
+  segments: StaffBeamSegment[];
+}
+
 export interface StaffEventItem {
   kind: 'note' | 'rest';
   tokenIndex: number;
   noteOrdinal: number; // 0-based count of notes/rests across the part
+  beatStart: number;
   beats: number;
   baseBeats: number; // beat length before tuplet scaling
   dot: boolean;
@@ -94,6 +109,8 @@ export interface StaffEventItem {
   head: 'whole' | 'half' | 'filled';
   flags: 0 | 1 | 2;
   stemDir: 1 | -1; // -1 up, +1 down
+  beamed?: boolean;
+  stemEndY?: number;
   x: number;
 }
 
@@ -105,7 +122,9 @@ export interface StaffBarLayout {
   rightBar: 'single' | 'final' | 'repeat-end';
   mark?: string;
   upper: StaffEventItem[];
+  upperBeams: StaffBeamGroup[];
   lower?: StaffEventItem[];
+  lowerBeams?: StaffBeamGroup[];
 }
 
 export interface StaffSystemLayout {
@@ -183,7 +202,8 @@ function buildBarItems(
   let beatCursor = 0;
 
   return raw.tokens.map(({ note, tokenIndex, ordinal }) => {
-    const x = barStartX + padLeft + (beatCursor / totalBeats) * innerWidth;
+    const beatStart = beatCursor;
+    const x = barStartX + padLeft + (beatStart / totalBeats) * innerWidth;
     beatCursor += note.beats;
     const vis = classifyNoteVisual(note);
     if (note.kind === 'rest') {
@@ -191,6 +211,7 @@ function buildBarItems(
         kind: 'rest',
         tokenIndex,
         noteOrdinal: ordinal,
+        beatStart,
         beats: note.beats,
         baseBeats: note.beats * (note.tuplet ? 1.5 : 1),
         dot: vis.dot,
@@ -222,6 +243,7 @@ function buildBarItems(
       kind: 'note',
       tokenIndex,
       noteOrdinal: ordinal,
+      beatStart,
       beats: note.beats,
       baseBeats: note.beats * (note.tuplet ? 1.5 : 1),
       dot: vis.dot,
@@ -238,6 +260,137 @@ function buildBarItems(
       stemDir: step >= middleStep ? 1 : -1,
       x,
     };
+  });
+}
+
+/**
+ * Groups consecutive 8th/16th notes within each beat (or dotted-quarter beat in 6/8) into
+ * publication-style horizontal/sloped beam groups and sets aligned stem endpoints.
+ */
+function computeBeams(items: StaffEventItem[], clef: ClefKind, beatType: number): StaffBeamGroup[] {
+  const groupBeats = beatType === 8 ? 1.5 : 1;
+  const middleStep = bottomLineStep[clef] + 4;
+  const runs: number[][] = [];
+  let current: number[] = [];
+  let currentBucket = -1;
+  let inTuplet = false;
+
+  const flush = () => {
+    if (current.length >= 2) runs.push(current);
+    current = [];
+    currentBucket = -1;
+  };
+
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (item.kind !== 'note' || item.flags < 1) {
+      flush();
+      inTuplet = false;
+      continue;
+    }
+    if (item.tuplet === 'start') {
+      flush();
+      inTuplet = true;
+      current = [i];
+      currentBucket = -2;
+      continue;
+    }
+    if (inTuplet) {
+      current.push(i);
+      if (item.tuplet === 'stop') {
+        flush();
+        inTuplet = false;
+      }
+      continue;
+    }
+    const bucket = Math.floor((item.beatStart + 1e-5) / groupBeats);
+    if (current.length && bucket !== currentBucket) {
+      flush();
+    }
+    current.push(i);
+    currentBucket = bucket;
+  }
+  flush();
+
+  return runs.map(indices => {
+    const notes = indices.map(i => items[i]);
+    const avgStep = notes.reduce((s, n) => s + (n.step ?? middleStep), 0) / notes.length;
+    const stemDir: 1 | -1 = avgStep >= middleStep ? 1 : -1;
+    const stemOffsetX = stemDir === -1 ? 4.8 : -4.8;
+    const xs = notes.map(n => n.x + stemOffsetX);
+    const firstX = xs[0];
+    const lastX = xs[xs.length - 1];
+    const spanX = Math.max(1, lastX - firstX);
+    const hasSixteenth = notes.some(n => n.flags === 2);
+    const minStem = hasSixteenth ? 28 : 24;
+
+    const rawDelta = (notes[notes.length - 1].y - notes[0].y) * 0.42;
+    const delta = Math.max(-9, Math.min(9, rawDelta));
+    // Start with an initial line at notes[0].y -> notes[0].y + delta, then push outward to clear every notehead.
+    let yStart = notes[0].y + stemDir * minStem;
+    let yEnd = yStart + delta;
+
+    for (let k = 0; k < notes.length; k++) {
+      const t = (xs[k] - firstX) / spanX;
+      const beamYAtK = yStart + t * (yEnd - yStart);
+      const requiredY = notes[k].y + stemDir * minStem;
+      if (stemDir === -1 && beamYAtK > requiredY) {
+        const shift = requiredY - beamYAtK;
+        yStart += shift;
+        yEnd += shift;
+      } else if (stemDir === 1 && beamYAtK < requiredY) {
+        const shift = requiredY - beamYAtK;
+        yStart += shift;
+        yEnd += shift;
+      }
+    }
+
+    const beamYAt = (x: number) => yStart + ((x - firstX) / spanX) * (yEnd - yStart);
+    for (let k = 0; k < notes.length; k++) {
+      notes[k].beamed = true;
+      notes[k].stemDir = stemDir;
+      notes[k].stemEndY = beamYAt(xs[k]);
+    }
+
+    const segments: StaffBeamSegment[] = [{ x1: firstX, y1: yStart, x2: lastX, y2: yEnd, level: 1 }];
+
+    // Secondary 16th-note beams (inset toward the noteheads by 5.2px).
+    if (hasSixteenth) {
+      const insetY = -stemDir * 5.2;
+      let k = 0;
+      while (k < notes.length) {
+        if (notes[k].flags < 2) {
+          k += 1;
+          continue;
+        }
+        let end = k;
+        while (end + 1 < notes.length && notes[end + 1].flags === 2) end += 1;
+        if (end > k) {
+          segments.push({
+            x1: xs[k],
+            y1: beamYAt(xs[k]) + insetY,
+            x2: xs[end],
+            y2: beamYAt(xs[end]) + insetY,
+            level: 2,
+          });
+        } else {
+          // Single 16th note paired with an 8th/dotted-8th: draw a crisp inward stub beam.
+          const stubDir = k === 0 ? 1 : -1;
+          const x1 = xs[k];
+          const x2 = x1 + stubDir * Math.min(9, spanX * 0.35);
+          segments.push({
+            x1,
+            y1: beamYAt(x1) + insetY,
+            x2,
+            y2: beamYAt(x2) + insetY,
+            level: 2,
+          });
+        }
+        k = end + 1;
+      }
+    }
+
+    return { indices, stemDir, segments };
   });
 }
 
@@ -290,7 +443,9 @@ export function layoutStaff(
       const barNumber = start + i + 1;
       const barWidth = (weights[i] / totalWeight) * usable;
       const upper = buildBarItems(score, raw, clef, cursorX, barWidth);
+      const upperBeams = computeBeams(upper, clef, score.beatType);
       const lower = grand ? buildBarItems(options.left!, lowerBars![start + i], 'bass', cursorX, barWidth) : undefined;
+      const lowerBeams = lower ? computeBeams(lower, 'bass', options.left!.beatType) : undefined;
       const mark = options.marks?.find(item => item.bar === barNumber)?.label;
       const bar: StaffBarLayout = {
         barNumber,
@@ -300,7 +455,9 @@ export function layoutStaff(
         rightBar: raw.rightBar,
         mark,
         upper,
+        upperBeams,
         lower,
+        lowerBeams,
       };
       cursorX += barWidth;
       return bar;

@@ -127,7 +127,7 @@ export const repertoirePieces: RepertoirePiece[] = [
     id: 'jasmine-flower',
     title: '茉莉花（传统民歌旋律）',
     stage: 'L1',
-    instruments: '古筝 / 声乐 / 口笛 / 卡林巴 / 钢琴',
+    instruments: '葫芦丝 / 古筝 / 声乐 / 口笛 / 卡林巴 / 钢琴',
     description: '经典五声音阶民歌（12 小节），八分音符流畅起伏，非常适合练习气息、连音与五声调式乐感。',
     kind: 'jianpu',
     jianpu: {
@@ -148,7 +148,7 @@ export const repertoirePieces: RepertoirePiece[] = [
     id: 'amazing-grace',
     title: '奇异恩典（3/4 拍五声抒情 · 16 小节）',
     stage: 'L1',
-    instruments: '声乐 / 钢琴 / 竖笛 / 口笛',
+    instruments: '葫芦丝 / 声乐 / 钢琴 / 竖笛 / 口笛',
     description:
       '18 世纪苏格兰传统五声赞美诗旋律（公有领域），3/4 拍舒缓悠扬，全曲仅用五声音阶，零黑键即可吹唱或弹奏。',
     kind: 'jianpu',
@@ -170,7 +170,7 @@ export const repertoirePieces: RepertoirePiece[] = [
     id: 'auld-lang-syne',
     title: '友谊地久天长（传统苏格兰民谣 · 16 小节）',
     stage: 'L1',
-    instruments: '钢琴 / 卡林巴 / 声乐 / 古筝',
+    instruments: '葫芦丝 / 钢琴 / 卡林巴 / 声乐 / 古筝',
     description: '经典五声告别名曲（公有领域），附点节奏鲜明、情感温暖，古筝、卡林巴与钢琴都能原汁原味弹奏。',
     kind: 'jianpu',
     jianpu: {
@@ -190,7 +190,7 @@ export const repertoirePieces: RepertoirePiece[] = [
     id: 'farewell-song',
     title: '送别（完整 16 小节）',
     stage: 'L2',
-    instruments: '钢琴 / 声乐 / 竖笛 / 古筝',
+    instruments: '葫芦丝 / 钢琴 / 声乐 / 竖笛 / 古筝',
     description: 'John P. Ordway 1868 年公有领域旋律，乐句舒展，含附点与连贯八分音符，适合练歌唱性与长线条。',
     kind: 'jianpu',
     jianpu: {
@@ -256,7 +256,7 @@ export const repertoirePieces: RepertoirePiece[] = [
     id: 'purple-bamboo',
     title: '紫竹调（江南丝竹传统小调 · 12 小节）',
     stage: 'L2',
-    instruments: '古筝 / 口笛 / 声乐 / 钢琴',
+    instruments: '葫芦丝 / 古筝 / 口笛 / 声乐 / 钢琴',
     description: '江南传统民间小调（公有领域），2/4 拍灵动雅致，非常适合古筝、口笛和民乐爱好者体会江南五声韵味。',
     kind: 'jianpu',
     jianpu: {
@@ -315,6 +315,94 @@ export const repertoirePieces: RepertoirePiece[] = [
       view: 'both',
       tempo: 78,
       note: '公有领域古典名曲。留意高音 #2（D♯）和 #5（G♯）黑键交替的轻巧触键。',
+    },
+  },
+  {
+    id: 'kangding-love-song',
+    title: '康定情歌（四川传统五声民歌 · 12 小节）',
+    stage: 'L1',
+    instruments: '葫芦丝 / 古筝 / 声乐 / 竖笛',
+    description:
+      '脍炙人口的四川传统五声民歌（公有领域），朗朗上口、起伏自然，非常适合 C 调或降 B 调葫芦丝开麦克风跟吹！',
+    kind: 'jianpu',
+    jianpu: {
+      title: '康定情歌',
+      score:
+        "1=C 4/4 | 6_ 1'_ 6_ 5_ 3 5 | 6 - 6 - | 6_ 1'_ 6_ 5_ 3 2 | 3 - - - | 3_ 5_ 6_ 1'_ 6 5 | 3 5 2 - | 1_ 2_ 3_ 5_ 3 2 | 1 - - - | 6 1' 6 5 | 3 5 6 - | 5_ 3_ 2_ 1_ 2 3 | 6, - - - ||",
+      marks: [
+        { bar: 1, label: '起句' },
+        { bar: 5, label: '承转' },
+        { bar: 9, label: '收尾' },
+      ],
+      instrument: 'wind',
+      view: 'both',
+      tempo: 88,
+      note: '传统民歌五声旋律。降 B 调葫芦丝请在“麦克风跟弹”里把定调切换为“降 B 调乐器”。',
+    },
+  },
+  {
+    id: 'flower-drum-fengyang',
+    title: '凤阳花鼓（安徽传统五声民歌 · 12 小节）',
+    stage: 'L1',
+    instruments: '葫芦丝 / 竖笛 / 卡林巴 / 古筝',
+    description: '欢快明朗的安徽传统民歌（公有领域），全部使用五声音阶与工整八分音符，吹奏与拨弦都很容易出彩。',
+    kind: 'jianpu',
+    jianpu: {
+      title: '凤阳花鼓',
+      score:
+        "1=C 4/4 | 5_ 6_ 5_ 3_ 2 1 | 2 3 5 - | 5_ 6_ 5_ 3_ 2 3 | 1 - - - | 2 2 3 5 | 6 5 3 - | 2_ 3_ 5_ 3_ 2 1 | 5, - - - | 5_ 6_ 1'_ 6_ 5 3 | 2_ 3_ 5_ 3_ 2 - | 1_ 2_ 3_ 5_ 3 2 | 1 - - - ||",
+      marks: [
+        { bar: 1, label: '前段' },
+        { bar: 5, label: '中段' },
+        { bar: 9, label: '欢快收束' },
+      ],
+      instrument: 'wind',
+      view: 'both',
+      tempo: 92,
+      note: '传统五声民歌。先用 75% 慢速把第 9–11 小节的八分音符连贯练顺。',
+    },
+  },
+  {
+    id: 'red-river-valley',
+    title: '红河谷（北美传统民谣 · 完整 16 小节）',
+    stage: 'L1',
+    instruments: '钢琴 / 葫芦丝 / 声乐 / 竖笛',
+    description: '温暖开阔的北美传统民谣（公有领域），节奏规整、全部白键，极适合练稳 4/4 拍歌唱长线条。',
+    kind: 'jianpu',
+    jianpu: {
+      title: '红河谷',
+      score:
+        '1=C 4/4 | 0 0 5, 1 | 3 3 3 3 | 2 3 2 1 | 1 - 5, 1 | 3 1 3 5 | 4 3 2 - | 2 - 4 3 | 2 2 7, 2 | 1 7, 6, 5, | 5, - 5, 1 | 3 3 3 2 | 1 2 3 1 | 6, - 4 4 | 3 2 1 2 | 3 2 7, 2 | 1 - - - ||',
+      left: '0 0 0 0 | 1, - - - | 5,, - 1, - | 1, - - - | 1, - 3, - | 4, - 5,, - | 5,, - - - | 5,, - - - | 1, - 5,, - | 5,, - - - | 1, - - - | 1, - 3, - | 4, - - - | 1, - 4, - | 5,, - - - | 1, - - - ||',
+      marks: [
+        { bar: 1, label: 'A' },
+        { bar: 9, label: 'B' },
+      ],
+      view: 'both',
+      tempo: 88,
+      note: '公有领域传统民谣。注意第 1 小节后两拍弱起进入，心里先数“空、空、sol、do”。',
+    },
+  },
+  {
+    id: 'scarborough-fair',
+    title: '斯卡布罗集市（英格兰传统民谣 · 3/4 拍 16 小节）',
+    stage: 'L2',
+    instruments: '葫芦丝 / 钢琴 / 古筝 / 竖笛 / 声乐',
+    description: '充满古风神秘感的英格兰传统多利亚调式民谣（公有领域），3/4 拍如诗如画，非常适合吹奏和古筝表现意境。',
+    kind: 'jianpu',
+    jianpu: {
+      title: '斯卡布罗集市（a 多利亚）',
+      score:
+        '1=C 3/4 | 6, - 6, | 3 - 3 | 7,. 1_ 7, | 6, - - | 0 3 5 | 6 - 5 | #4 5 3 | 3 - - | 0 6 6 | 6 - 5 | 3 2 1 | 7, - 5, | 6, - 3 | 2 1 7, | 6, 5, 7, | 6, - - ||',
+      left: '6,, - - | 6,, - - | 5,, - - | 6,, - - | 1, - - | 4, - - | 2, - - | 3, - - | 6,, - - | 4, - - | 1, - - | 5,, - - | 6,, - - | 2, - - | 5,, - - | 6,, - - ||',
+      marks: [
+        { bar: 1, label: '起吟' },
+        { bar: 9, label: '高潮回落' },
+      ],
+      instrument: 'wind',
+      view: 'both',
+      tempo: 84,
+      note: '公有领域传统民谣。留意第 7 小节特征音 #4（F♯）赋予全曲独特的古典多利亚色彩。',
     },
   },
   {
