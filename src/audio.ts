@@ -262,11 +262,11 @@ function scheduleDrum(audio: AudioContext, out: AudioNode, voice: DrumVoice, tim
   }
 }
 
-export async function playNote(note: string, instrument: Voice = 'piano') {
+export async function playNote(note: string, instrument: Voice = 'piano', duration?: number) {
   const { ctx: audio, out } = ensureAudio();
   const now = audio.currentTime + 0.005;
-  const duration = instrument === 'wind' ? 0.72 : 0.46;
-  scheduleTone(audio, out, note, now, duration, instrument, 0.78);
+  const dur = duration ?? (instrument === 'wind' ? 0.72 : 0.46);
+  scheduleTone(audio, out, note, now, dur, instrument, 0.78);
 }
 
 export async function playSequence(notes: string[], together = false, instrument: Voice = 'piano', step = 0.46) {

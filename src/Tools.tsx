@@ -1,5 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Cable, Check, ChevronRight, Headphones, Music2, Play, RotateCcw, Square, Volume2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Cable,
+  Check,
+  ChevronRight,
+  Headphones,
+  Keyboard,
+  Music2,
+  Play,
+  RotateCcw,
+  Square,
+  Volume2,
+} from 'lucide-react';
 import { Note } from 'tonal';
 import {
   cMajor,
@@ -19,6 +30,8 @@ import {
   theoryChord,
 } from './music';
 import { metronome, playNote, playSequence } from './audio';
+import type { Voice } from './audio';
+import { beginnerChordDrills, buildQwertyKeyboard, lookupQwertyKey } from './keyboard-map';
 import { useLearningActions, useStudyClock } from './learning';
 import { createMidiConnection } from './midi';
 import { parseJianpu } from './jianpu';
@@ -34,10 +47,24 @@ export function ScorePreview({ label = 'C 大调上行音阶五线谱' }: { labe
   );
 }
 
+const voiceChoices: { id: Voice; label: string }[] = [
+  { id: 'piano', label: '电子钢琴' },
+  { id: 'guitar', label: '拨弦吉他' },
+  { id: 'wind', label: '柔和管乐' },
+  { id: 'kalimba', label: '卡林巴' },
+];
+
 export function PianoTool({ compact = false }: { compact?: boolean }) {
   const { exercise, notify } = useLearningActions();
   const [mode, setMode] = useState<'free' | 'find' | 'melody'>('free');
+  const [layout, setLayout] = useState<'dual' | 'single'>(compact ? 'single' : 'dual');
+  const [baseOctave, setBaseOctave] = useState(3);
+  const [voice, setVoice] = useState<Voice>('piano');
+  const [sustainLock, setSustainLock] = useState(false);
+  const [spaceSustain, setSpaceSustain] = useState(false);
+  const [showKeyGuide, setShowKeyGuide] = useState(!compact);
   const [active, setActive] = useState<string[]>([]);
+  const [held, setHeld] = useState<string[]>([]);
   const [target, setTarget] = useState('C4');
   const [step, setStep] = useState(0);
   const [message, setMessage] = useState('');
@@ -49,28 +76,39 @@ export function PianoTool({ compact = false }: { compact?: boolean }) {
   const highlightTimers = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   const [playing, setPlaying] = useState(false);
   useStudyClock(playing);
+
+  const sustainOn = sustainLock || spaceSustain;
+  const dualKeys = useMemo(() => buildQwertyKeyboard(baseOctave), [baseOctave]);
+
   useEffect(
     () => () => {
       highlightTimers.current.forEach(clearTimeout);
     },
     [],
   );
+
   const press = useCallback(
-    (note: string) => {
+    (note: string, fromHold = false) => {
       setPlaying(true);
-      playNote(note).catch(() => notify('暂时无法发声，请检查浏览器的声音权限。'));
-      setActive(previous => [...previous.filter(item => item !== note), note]);
-      const timeout = setTimeout(() => {
-        setActive(previous => previous.filter(item => item !== note));
-        highlightTimers.current.delete(timeout);
-      }, 260);
-      highlightTimers.current.add(timeout);
+      const dur = sustainOn ? 1.85 : voice === 'wind' ? 0.72 : 0.56;
+      playNote(note, voice, dur).catch(() => notify('暂时无法发声，请检查浏览器的声音权限。'));
+      if (!fromHold) {
+        setActive(previous => [...previous.filter(item => item !== note), note]);
+        const timeout = setTimeout(() => {
+          setActive(previous => previous.filter(item => item !== note));
+          highlightTimers.current.delete(timeout);
+        }, 260);
+        highlightTimers.current.add(timeout);
+      }
       if (mode === 'find') {
         if (note === target) {
           exercise();
           setMessage(`找到了，${note}！`);
-          const available = keyboardKeys.filter(key => !key.note.includes('#') && key.note !== target);
-          setTarget(available[Math.floor(Math.random() * available.length)].note);
+          const pool =
+            layout === 'dual'
+              ? dualKeys.filter(key => !key.black && key.note !== target)
+              : keyboardKeys.filter(key => !key.note.includes('#') && key.note !== target);
+          setTarget(pool[Math.floor(Math.random() * pool.length)].note);
         } else setMessage(`这是 ${note}，再找找 ${target}。`);
       }
       if (mode === 'melody') {
@@ -86,29 +124,84 @@ export function PianoTool({ compact = false }: { compact?: boolean }) {
         } else setMessage(`再试一次，当前需要弹 ${melody[step]}。`);
       }
     },
-    [mode, target, step, exercise, notify],
+    [mode, target, step, exercise, notify, sustainOn, voice, layout, dualKeys],
   );
+
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
+    const isBlocked = (event: KeyboardEvent) => {
       if (
-        event.repeat ||
         event.ctrlKey ||
         event.metaKey ||
         event.altKey ||
         (event.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]')
       )
-        return;
+        return true;
       const modal = document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]');
-      if (modal && toolRef.current && !modal.contains(toolRef.current)) return;
+      return Boolean(modal && toolRef.current && !modal.contains(toolRef.current));
+    };
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.repeat || isBlocked(event)) return;
+      if (event.key === ' ') {
+        event.preventDefault();
+        setSpaceSustain(true);
+        return;
+      }
+      if (layout === 'dual') {
+        if (event.key === '[' || event.key === 'ArrowLeft') {
+          event.preventDefault();
+          setBaseOctave(oct => Math.max(2, oct - 1));
+          return;
+        }
+        if (event.key === ']' || event.key === 'ArrowRight') {
+          event.preventDefault();
+          setBaseOctave(oct => Math.min(4, oct + 1));
+          return;
+        }
+        const hit = lookupQwertyKey(event.key, baseOctave);
+        if (hit) {
+          event.preventDefault();
+          setHeld(prev => (prev.includes(hit.note) ? prev : [...prev, hit.note]));
+          press(hit.note, true);
+        }
+        return;
+      }
       const key = keyboardKeys.find(item => item.key === event.key.toLowerCase());
       if (key) {
         event.preventDefault();
-        press(key.note);
+        setHeld(prev => (prev.includes(key.note) ? prev : [...prev, key.note]));
+        press(key.note, true);
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [press]);
+
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.key === ' ') {
+        setSpaceSustain(false);
+        return;
+      }
+      if (layout === 'dual') {
+        const hit = lookupQwertyKey(event.key, baseOctave);
+        if (hit) setHeld(prev => prev.filter(n => n !== hit.note));
+        return;
+      }
+      const key = keyboardKeys.find(item => item.key === event.key.toLowerCase());
+      if (key) setHeld(prev => prev.filter(n => n !== key.note));
+    };
+
+    const clearHeld = () => {
+      setHeld([]);
+      setSpaceSustain(false);
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', clearHeld);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', clearHeld);
+    };
+  }, [press, layout, baseOctave]);
   const latestPress = useRef(press);
   useEffect(() => {
     latestPress.current = press;
@@ -146,69 +239,213 @@ export function PianoTool({ compact = false }: { compact?: boolean }) {
     }
     void midiConnection.current?.toggle();
   }
-  const whiteKeys = keyboardKeys.filter(key => !key.note.includes('#'));
+  const isPressed = (note: string) => active.includes(note) || held.includes(note);
+  const singleWhiteKeys = keyboardKeys.filter(key => !key.note.includes('#'));
+  const dualWhiteKeys = dualKeys.filter(key => !key.black);
+  const targetKeycap =
+    layout === 'dual'
+      ? dualKeys.find(k => k.note === (mode === 'find' ? target : melody[step]))?.label
+      : keyboardKeys.find(k => k.note === (mode === 'find' ? target : melody[step]))?.key.toUpperCase();
+
   return (
     <div className="piano-tool" ref={toolRef}>
       {!compact && (
         <div className="tool-heading">
           <div>
-            <span className="eyebrow">YOUR FIRST MELODY</span>
-            <h2>每一个音，都从指尖开始</h2>
+            <span className="eyebrow">COMPUTER ELECTRONIC KEYBOARD</span>
+            <h2>用电脑键盘提前演练 29 键双八度电子琴</h2>
           </div>
-          <button className="button subtle small" onClick={connectMidi} disabled={midiConnecting}>
-            <Cable size={15} />
-            {midiConnecting ? '正在连接…' : midiConnected ? '断开 MIDI' : '连接 MIDI 键盘'}
-          </button>
+          <div className="jp-actions">
+            <button
+              type="button"
+              className="button outline small"
+              aria-expanded={showKeyGuide}
+              onClick={() => setShowKeyGuide(v => !v)}
+            >
+              <Keyboard size={15} />
+              {showKeyGuide ? '收起键位指南' : '双手键位与和弦指南'}
+            </button>
+            <button className="button subtle small" onClick={connectMidi} disabled={midiConnecting}>
+              <Cable size={15} />
+              {midiConnecting ? '正在连接…' : midiConnected ? '断开 MIDI' : '连接 MIDI 键盘'}
+            </button>
+          </div>
         </div>
       )}
-      <div className="segmented" aria-label="钢琴练习模式">
-        {(
-          [
-            ['free', '自由弹奏'],
-            ['find', '找音练习'],
-            ['melody', '旋律跟弹'],
-          ] as const
-        ).map(([id, title]) => (
+
+      <div className="ekbd-toolbar">
+        <div className="segmented" aria-label="钢琴练习模式">
+          {(
+            [
+              ['free', '自由弹奏'],
+              ['find', '找音练习'],
+              ['melody', '旋律跟弹'],
+            ] as const
+          ).map(([id, title]) => (
+            <button
+              key={id}
+              className={mode === id ? 'selected' : ''}
+              onClick={() => {
+                setMode(id);
+                setMessage('');
+                setStep(0);
+                setPlaying(false);
+              }}
+            >
+              {title}
+            </button>
+          ))}
+        </div>
+
+        <div className="ekbd-controls">
+          <div className="segmented" aria-label="键盘布局切换">
+            <button
+              type="button"
+              className={layout === 'dual' ? 'selected' : ''}
+              onClick={() => {
+                setLayout('dual');
+                setHeld([]);
+              }}
+            >
+              双八度电子琴（29 键）
+            </button>
+            <button
+              type="button"
+              className={layout === 'single' ? 'selected' : ''}
+              onClick={() => {
+                setLayout('single');
+                setHeld([]);
+              }}
+            >
+              单八度精简（A–K）
+            </button>
+          </div>
+
+          {layout === 'dual' && (
+            <div className="ekbd-octave" aria-label="八度移调">
+              <button
+                type="button"
+                className="button outline small"
+                disabled={baseOctave <= 2}
+                title="降一个八度（快捷键 [ ）"
+                onClick={() => setBaseOctave(o => Math.max(2, o - 1))}
+              >
+                - 八度 [
+              </button>
+              <span>
+                C{baseOctave} – E{baseOctave + 2}
+              </span>
+              <button
+                type="button"
+                className="button outline small"
+                disabled={baseOctave >= 4}
+                title="升一个八度（快捷键 ] ）"
+                onClick={() => setBaseOctave(o => Math.min(4, o + 1))}
+              >
+                + 八度 ]
+              </button>
+            </div>
+          )}
+
+          <label className="ekbd-voice">
+            音色
+            <select aria-label="电子琴音色" value={voice} onChange={e => setVoice(e.target.value as Voice)}>
+              {voiceChoices.map(v => (
+                <option key={v.id} value={v.id}>
+                  {v.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
           <button
-            key={id}
-            className={mode === id ? 'selected' : ''}
-            onClick={() => {
-              setMode(id);
-              setMessage('');
-              setStep(0);
-              setPlaying(false);
-            }}
+            type="button"
+            className={`button small ${sustainOn ? 'primary' : 'outline'}`}
+            onClick={() => setSustainLock(v => !v)}
+            title="按住空格键 Space 或点击锁定延音踏板"
           >
-            {title}
+            {sustainOn ? '延音踏板：已踩下' : '延音踏板（按住 Space）'}
           </button>
-        ))}
+        </div>
       </div>
+
+      {showKeyGuide && layout === 'dual' && (
+        <section className="ekbd-guide" aria-label="电脑键盘模拟电子琴键位说明与双手和弦演练">
+          <div className="ekbd-guide-rows">
+            <div>
+              <strong>
+                右手主旋律（中/高音 C{baseOctave + 1}–E{baseOctave + 2}）：
+              </strong>
+              白键 <code>Q W E R T Y U I O P</code>，正上方黑键 <code>2 3</code> · <code>5 6 7</code> · <code>9 0</code>
+            </div>
+            <div>
+              <strong>
+                左手低音伴奏（低音 C{baseOctave}–B{baseOctave}）：
+              </strong>
+              白键 <code>Z X C V B N M</code>，正上方黑键 <code>S D</code> · <code>G H J</code>
+              （支持多键同时按出双手和弦！）
+            </div>
+          </div>
+          <div className="ekbd-chords">
+            <span>点下方试听并照着键盘同时按下，30 秒练会双手流行和弦：</span>
+            <div className="ekbd-chord-list">
+              {beginnerChordDrills.map(drill => (
+                <button
+                  key={drill.name}
+                  type="button"
+                  className="ekbd-chord-chip"
+                  onClick={() => {
+                    setPlaying(true);
+                    void playSequence(drill.notes, true, voice);
+                    setActive(drill.notes);
+                    const t = setTimeout(() => {
+                      setActive([]);
+                      highlightTimers.current.delete(t);
+                    }, 650);
+                    highlightTimers.current.add(t);
+                  }}
+                >
+                  <strong>{drill.name}</strong>
+                  <code>{drill.keys}</code>
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
       <div className="piano-prompt">
         <Music2 size={18} />
         <span>
           {mode === 'free' ? (
-            '点击琴键，或用电脑键盘 A–K 弹奏'
+            layout === 'dual' ? (
+              '左手 Z–M（低音）+ 右手 Q–P（主旋律），数字行 2–0 与 S/D/G/H/J 为黑键，按住 Space 模拟延音踏板'
+            ) : (
+              '点击琴键，或用电脑键盘 A–K（黑键 W E T Y U）弹奏'
+            )
           ) : mode === 'find' ? (
             <>
               在键盘上找到 <strong>{target}</strong>
+              {targetKeycap && <small>（电脑键 [{targetKeycap}]）</small>}
             </>
           ) : (
             <>
               下一音 <strong>{melody[step]}</strong>
-              <small>只核对音高，按自己的节奏弹</small>
+              {targetKeycap && <small>电脑键 [{targetKeycap}] · 按自己的节奏弹</small>}
             </>
           )}
         </span>
         {mode === 'melody' && (
           <button
             className="text-button"
-            onClick={() => playSequence(melody).catch(() => notify('无法播放示范，请重试。'))}
+            onClick={() => playSequence(melody, false, voice).catch(() => notify('无法播放示范，请重试。'))}
           >
             <Play size={14} />
             听示范
           </button>
         )}
       </div>
+
       {mode === 'melody' && (
         <div className="melody-steps">
           {melody.map((note, index) => (
@@ -218,52 +455,107 @@ export function PianoTool({ compact = false }: { compact?: boolean }) {
           ))}
         </div>
       )}
-      <div className="keyboard" role="group" aria-label="从 C4 到 C5 的钢琴键盘">
-        {whiteKeys.map(key => (
-          <button
-            key={key.note}
-            className={`white-key ${active.includes(key.note) ? 'pressed' : ''}`}
-            onPointerDown={event => {
-              event.preventDefault();
-              press(key.note);
-            }}
-            onClick={event => {
-              if (event.detail === 0) press(key.note);
-            }}
-            aria-label={`弹奏 ${key.note}`}
-          >
-            <span>
-              {key.note}
-              <small>{key.key.toUpperCase()}</small>
-            </span>
-          </button>
-        ))}
-        {keyboardKeys
-          .filter(key => key.note.includes('#'))
-          .map(key => {
-            const originalIndex = keyboardKeys.indexOf(key);
-            const left = keyboardKeys.slice(0, originalIndex).filter(item => !item.note.includes('#')).length;
-            return (
-              <button
-                key={key.note}
-                style={{ left: `calc(${left * 12.5}% - 3.5%)` }}
-                className={`black-key ${active.includes(key.note) ? 'pressed' : ''}`}
-                onPointerDown={event => {
-                  event.preventDefault();
-                  press(key.note);
-                }}
-                onClick={event => {
-                  if (event.detail === 0) press(key.note);
-                }}
-                aria-label={`弹奏 ${key.note}`}
-              >
+
+      {layout === 'dual' ? (
+        <div
+          className="ekbd-stage"
+          role="group"
+          aria-label={`从 C${baseOctave} 到 E${baseOctave + 2} 的 29 键双八度电子琴键盘`}
+        >
+          <div className="ekbd-keys" style={{ gridTemplateColumns: `repeat(${dualWhiteKeys.length}, minmax(0, 1fr))` }}>
+            {dualWhiteKeys.map((key, idx) => {
+              const sharpKey = dualKeys.find(item => item.midi === key.midi + 1 && item.black);
+              const isHint =
+                (mode === 'melody' && melody[step] === key.note) || (mode === 'find' && target === key.note);
+              return (
+                <div className="ekbd-slot" key={key.note}>
+                  <button
+                    type="button"
+                    className={`ekbd-white ${key.hand} ${isPressed(key.note) ? 'pressed' : ''} ${isHint ? 'next' : ''}`}
+                    onPointerDown={event => {
+                      event.preventDefault();
+                      press(key.note);
+                    }}
+                    onClick={event => {
+                      if (event.detail === 0) press(key.note);
+                    }}
+                    aria-label={`弹奏 ${key.note}，简谱 ${key.jianpu}，电脑键 ${key.label}`}
+                  >
+                    <kbd className="ekbd-cap">{key.label}</kbd>
+                    <span className="ekbd-jp">{key.jianpu}</span>
+                    <small className="ekbd-note">{key.note}</small>
+                  </button>
+                  {sharpKey && idx < dualWhiteKeys.length - 1 && (
+                    <button
+                      type="button"
+                      className={`ekbd-black ${isPressed(sharpKey.note) ? 'pressed' : ''}`}
+                      onPointerDown={event => {
+                        event.preventDefault();
+                        press(sharpKey.note);
+                      }}
+                      onClick={event => {
+                        if (event.detail === 0) press(sharpKey.note);
+                      }}
+                      aria-label={`弹奏 ${sharpKey.note}，电脑键 ${sharpKey.label}`}
+                    >
+                      <kbd>{sharpKey.label}</kbd>
+                      <small>{sharpKey.note.replace(/\d/, '')}</small>
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        <div className="keyboard" role="group" aria-label="从 C4 到 C5 的钢琴键盘">
+          {singleWhiteKeys.map(key => (
+            <button
+              key={key.note}
+              className={`white-key ${isPressed(key.note) ? 'pressed' : ''}`}
+              onPointerDown={event => {
+                event.preventDefault();
+                press(key.note);
+              }}
+              onClick={event => {
+                if (event.detail === 0) press(key.note);
+              }}
+              aria-label={`弹奏 ${key.note}`}
+            >
+              <span>
+                {key.note}
                 <small>{key.key.toUpperCase()}</small>
-              </button>
-            );
-          })}
-      </div>
+              </span>
+            </button>
+          ))}
+          {keyboardKeys
+            .filter(key => key.note.includes('#'))
+            .map(key => {
+              const originalIndex = keyboardKeys.indexOf(key);
+              const left = keyboardKeys.slice(0, originalIndex).filter(item => !item.note.includes('#')).length;
+              return (
+                <button
+                  key={key.note}
+                  style={{ left: `calc(${left * 12.5}% - 3.5%)` }}
+                  className={`black-key ${isPressed(key.note) ? 'pressed' : ''}`}
+                  onPointerDown={event => {
+                    event.preventDefault();
+                    press(key.note);
+                  }}
+                  onClick={event => {
+                    if (event.detail === 0) press(key.note);
+                  }}
+                  aria-label={`弹奏 ${key.note}`}
+                >
+                  <small>{key.key.toUpperCase()}</small>
+                </button>
+              );
+            })}
+        </div>
+      )}
+
       <div className="tool-foot">
-        <span>三角波合成参考音色 · 中央 C = C4</span>
+        <span>{voiceChoices.find(v => v.id === voice)?.label} · 中央 C = C4 · 快捷键 [ / ] 切换八度，Space 延音</span>
         {playing && (
           <button className="text-button" onClick={() => setPlaying(false)}>
             结束本次练习

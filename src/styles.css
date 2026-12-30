@@ -9398,3 +9398,277 @@ input[type='range'] {
     width: 100%;
   }
 }
+
+/* --- 29-Key Computer Electronic Keyboard Simulator (PianoTool + Wait Mode Keycaps) --- */
+.ekbd-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.ekbd-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ekbd-octave {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #3f583a;
+}
+.ekbd-voice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #5b7153;
+}
+.ekbd-voice select {
+  padding: 5px 8px;
+  border: 1px solid #cbd7c2;
+  border-radius: 6px;
+  background: #fff;
+  font-size: 12px;
+  color: #395135;
+}
+.ekbd-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 13px 16px;
+  background: #f5f9ef;
+  border: 1px solid #d5e2ca;
+  border-radius: 10px;
+  font-size: 12px;
+  color: #4b6344;
+}
+.ekbd-guide-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  line-height: 1.65;
+}
+.ekbd-guide code {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #fefefa;
+  border: 1px solid #d8e3cd;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  color: #304d30;
+}
+.ekbd-chords > span {
+  display: block;
+  margin-bottom: 7px;
+  color: #627859;
+}
+.ekbd-chord-list {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.ekbd-chord-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 8px 10px;
+  background: #fefefa;
+  border: 1px solid #d4e0c9;
+  border-radius: 8px;
+  text-align: left;
+  cursor: pointer;
+}
+.ekbd-chord-chip:hover {
+  background: #ebf3e4;
+  border-color: #9ab58d;
+}
+.ekbd-chord-chip strong {
+  font-size: 12px;
+  color: #344d31;
+}
+.ekbd-stage {
+  padding: 10px;
+  background: #eef2e7;
+  border: 1px solid #d6dfcc;
+  border-radius: 11px;
+  overflow-x: auto;
+}
+.ekbd-keys {
+  display: grid;
+  gap: 2px;
+  min-width: 640px;
+  height: 176px;
+  user-select: none;
+}
+.ekbd-slot {
+  position: relative;
+  height: 100%;
+}
+.ekbd-white {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  padding-bottom: 9px;
+  background: #fefefa;
+  border: 1px solid #cfd8c7;
+  border-bottom: 5px solid #bcc8b3;
+  border-radius: 0 0 7px 7px;
+  cursor: pointer;
+  transition:
+    transform 0.06s,
+    background 0.08s;
+}
+.ekbd-white.left {
+  background: #fbfcf8;
+}
+.ekbd-white:hover {
+  background: #f1f6ea;
+}
+.ekbd-white.next {
+  background: #e1f0d4;
+  border-color: #5b8853;
+}
+.ekbd-white.pressed {
+  background: #cfe5be;
+  border-bottom-width: 2px;
+  transform: translateY(2px);
+}
+.ekbd-cap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 21px;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: #e8efe0;
+  border: 1px solid #c9d7bc;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  color: #324f31;
+}
+.ekbd-white.right .ekbd-cap {
+  background: #dfece7;
+  border-color: #b7d2c8;
+  color: #235344;
+}
+.ekbd-jp {
+  font-size: 12px;
+  font-weight: 600;
+  color: #465e41;
+  line-height: 1.1;
+}
+.ekbd-note {
+  font-size: 9px;
+  color: #889a7f;
+}
+.ekbd-black {
+  position: absolute;
+  top: 0;
+  right: -35%;
+  width: 68%;
+  height: 58%;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  padding-bottom: 7px;
+  background: linear-gradient(180deg, #2d392e, #475746);
+  border: 1px solid #222d22;
+  border-bottom: 5px solid #1a241a;
+  border-radius: 0 0 5px 5px;
+  color: #eaf2e5;
+  cursor: pointer;
+}
+.ekbd-black kbd {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 700;
+  color: #fff;
+}
+.ekbd-black small {
+  font-size: 8px;
+  color: #c7d5bf;
+}
+.ekbd-black.pressed {
+  background: #5b8756;
+  border-bottom-width: 2px;
+  transform: translateY(2px);
+}
+.wait-kbd-mode-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: #5b7153;
+}
+.wait-white-key {
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+}
+.wait-cap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 19px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: #e9f0e2;
+  border: 1px solid #cbd9bf;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 700;
+  color: #2f4d2f;
+}
+.wait-white-key.target .wait-cap {
+  background: #3e6b40;
+  border-color: #2f5431;
+  color: #fff;
+}
+.wait-black-key {
+  flex-direction: column;
+  gap: 1px;
+}
+.wait-black-key kbd {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 700;
+  color: #fff;
+}
+@media (max-width: 960px) {
+  .ekbd-chord-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  .ekbd-chord-list {
+    grid-template-columns: 1fr;
+  }
+  .wait-cap {
+    min-width: 16px;
+    height: 16px;
+    font-size: 9px;
+  }
+}

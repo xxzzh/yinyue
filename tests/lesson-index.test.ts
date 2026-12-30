@@ -66,6 +66,7 @@ test('first-screen modules use the light index, not the full lesson content', ()
     'GlossaryText.tsx',
     'HomeGlossarySection.tsx',
     'StarterPlayCard.tsx',
+    'keyboard-map.ts',
     'wav-export.ts',
     'Art.tsx',
     'InstrumentImage.tsx',

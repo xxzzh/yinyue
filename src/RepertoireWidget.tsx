@@ -7,6 +7,7 @@ import type { Jianpu, JianpuNote } from './jianpu';
 import { JianpuLine, JianpuWidget, TabWidget } from './LessonWidgets';
 import { StaffSvg } from './StaffSvg';
 import { createMidiConnection } from './midi';
+import { keycapForMidi, lookupQwertyKey, pickBestBaseOctave } from './keyboard-map';
 import { detectPitch, matchesTargetTransposed, nearestNote } from './pitch';
 import type { NoteReading } from './pitch';
 import { repertoirePieces } from './repertoire';
@@ -114,6 +115,7 @@ function RepertoireWaitMode({ piece, onNextPiece }: { piece: RepertoirePiece; on
   );
   const [midiState, setMidiState] = useState('');
   const [showHookupGuide, setShowHookupGuide] = useState(false);
+  const [kbdMode, setKbdMode] = useState<'qwerty' | 'jianpu'>('qwerty');
 
   // Microphone live pitch-detection state
   const [micActive, setMicActive] = useState(false);
@@ -134,8 +136,10 @@ function RepertoireWaitMode({ piece, onNextPiece }: { piece: RepertoirePiece; on
   const safeTo = Math.max(safeFrom, Math.min(toBar, totalBars));
   const targets = useMemo(() => extractWaitTargets(parsed, safeFrom, safeTo), [parsed, safeFrom, safeTo]);
   const keys = useMemo(() => buildKeyRange(targets), [targets]);
+  const qwertyBaseOctave = useMemo(() => pickBestBaseOctave(targets.map(t => t.midi)), [targets]);
   const done = targets.length > 0 && cursor >= targets.length;
   const current = done ? undefined : targets[cursor];
+  const currentKeycap = current ? keycapForMidi(current.midi, qwertyBaseOctave) : undefined;
 
   useEffect(() => {
     micMountedRef.current = true;
@@ -218,7 +222,9 @@ function RepertoireWaitMode({ piece, onNextPiece }: { piece: RepertoirePiece; on
     latestMicOpts.current = { anyOctave, transposeSemitones };
   }, [handleMidiNote, advanceCorrect, current, anyOctave, transposeSemitones]);
 
-  // Computer keyboard support: 1-7 plays the scale degree matching the target's octave when exact degree matches, A-K plays C4-C5.
+  // Computer keyboard support:
+  // - 'qwerty' mode (default): full 29-key electronic keyboard layout (Z-M / Q-P + black keys S D G H J / 2 3 5 6 7 9 0)
+  // - 'jianpu' mode: quick 1-7 scale degree keys + A-K
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (
@@ -230,6 +236,14 @@ function RepertoireWaitMode({ piece, onNextPiece }: { piece: RepertoirePiece; on
         (event.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]')
       )
         return;
+      if (kbdMode === 'qwerty') {
+        const hit = lookupQwertyKey(event.key, qwertyBaseOctave);
+        if (hit) {
+          event.preventDefault();
+          latestHandler.current(hit.midi);
+        }
+        return;
+      }
       if (/^[1-7]$/.test(event.key) && current) {
         event.preventDefault();
         const deg = Number(event.key);
@@ -258,7 +272,7 @@ function RepertoireWaitMode({ piece, onNextPiece }: { piece: RepertoirePiece; on
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [current, parsed]);
+  }, [current, parsed, kbdMode, qwertyBaseOctave]);
 
   function connectMidi() {
     if (!('requestMIDIAccess' in navigator)) {
@@ -423,7 +437,8 @@ function RepertoireWaitMode({ piece, onNextPiece }: { piece: RepertoirePiece; on
                 第 {cursor + 1} / {targets.length} 音 · 第 {current.bar} 小节
               </span>
               <strong>
-                请弹/吹：简谱 {current.degree}（{solfege[current.degree]} · {current.pitch}）
+                请弹/吹：简谱 {current.degree}（{solfege[current.degree]} · {current.pitch}
+                {kbdMode === 'qwerty' && currentKeycap ? ` · 电脑键 [${currentKeycap}]` : ''}）
               </strong>
             </>
           ) : null}
@@ -568,11 +583,25 @@ function RepertoireWaitMode({ piece, onNextPiece }: { piece: RepertoirePiece; on
       </div>
 
       <div className="wait-keyboard-wrap" aria-label="跟弹互动键盘">
+        <div className="wait-kbd-mode-row">
+          <span>电脑键盘键位模式：</span>
+          <div className="segmented" role="group" aria-label="电脑键位模式">
+            <button type="button" className={kbdMode === 'qwerty' ? 'active' : ''} onClick={() => setKbdMode('qwerty')}>
+              电子琴双八度键位（Z–M / Q–P，按真琴位置练）
+            </button>
+            <button type="button" className={kbdMode === 'jianpu' ? 'active' : ''} onClick={() => setKbdMode('jianpu')}>
+              简谱数字懒人键（1–7）
+            </button>
+          </div>
+        </div>
         <div className="wait-keyboard" style={{ gridTemplateColumns: `repeat(${whiteKeys.length}, minmax(0, 1fr))` }}>
           {whiteKeys.map((k, idx) => {
             const isTarget = current?.midi === k.midi;
             const isWrong = wrongMidi === k.midi;
+            const whiteCap = kbdMode === 'qwerty' ? keycapForMidi(k.midi, qwertyBaseOctave) : undefined;
             const sharpKey = keys.find(item => item.midi === k.midi + 1 && item.black);
+            const sharpCap =
+              sharpKey && kbdMode === 'qwerty' ? keycapForMidi(sharpKey.midi, qwertyBaseOctave) : undefined;
             return (
               <div className="wait-key-slot" key={k.midi}>
                 <button
@@ -580,6 +609,7 @@ function RepertoireWaitMode({ piece, onNextPiece }: { piece: RepertoirePiece; on
                   className={`wait-white-key ${isTarget ? 'target' : ''} ${isWrong ? 'wrong' : ''}`}
                   onClick={() => handleMidiNote(k.midi)}
                 >
+                  {whiteCap && <kbd className="wait-cap">{whiteCap}</kbd>}
                   <span>{k.note}</span>
                 </button>
                 {sharpKey && idx < whiteKeys.length - 1 && (
@@ -589,6 +619,7 @@ function RepertoireWaitMode({ piece, onNextPiece }: { piece: RepertoirePiece; on
                     aria-label={sharpKey.note}
                     onClick={() => handleMidiNote(sharpKey.midi)}
                   >
+                    {sharpCap && <kbd>{sharpCap}</kbd>}
                     <small>{sharpKey.note.replace(/\d/, '')}</small>
                   </button>
                 )}
@@ -598,8 +629,9 @@ function RepertoireWaitMode({ piece, onNextPiece }: { piece: RepertoirePiece; on
         </div>
         <p className="wait-kbd-tip">
           <Keyboard size={13} />
-          直接按亮绿灯的琴键，或敲电脑数字键 1–7 / 字母键 A–K；也可连接实体 MIDI
-          电子琴或打开麦克风用葫芦丝、吉他、古筝、声乐实时跟弹。
+          {kbdMode === 'qwerty'
+            ? `已自动对齐本曲音域（C${qwertyBaseOctave}–E${qwertyBaseOctave + 2}）：照着亮绿灯琴键上的键帽敲电脑键盘即可提前演练真实电子琴指位！`
+            : '当前为简谱懒人模式：直接敲数字键 1–7 对应简谱音符，或直接点亮绿灯的屏幕琴键。'}
         </p>
       </div>
 

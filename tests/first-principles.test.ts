@@ -14,6 +14,7 @@ import {
 import { buildComposerScore, composerTemplates } from '../src/composer-model.ts';
 import { encodeWavPcm16, renderEventsToSamples, renderEventsToWav } from '../src/wav-export.ts';
 import { matchesTargetTransposed, nearestNote } from '../src/pitch.ts';
+import { buildQwertyKeyboard, keycapForMidi, lookupQwertyKey, pickBestBaseOctave } from '../src/keyboard-map.ts';
 import { allLessons, courses, findCourse, findLesson, lessonCourse } from '../src/course-index.ts';
 import { findLine, isGradedInstrument, lessonPlace, lines } from '../src/curriculum.ts';
 import { allLessons as fullLessons } from '../src/data.ts';
@@ -278,4 +279,22 @@ test('matchesTargetTransposed supports C, B-flat, G, and F instruments across oc
     matchesTargetTransposed({ note: 'C4', midi: 60, cents: 45 }, 'C4', { tolerance: 35, transposeSemitones: 0 }),
     false,
   );
+});
+
+test('29-key QWERTY electronic keyboard map covers 2+ octaves with unique keys and auto octave picking', () => {
+  const keys = buildQwertyKeyboard(3);
+  assert.equal(keys.length, 29);
+  assert.equal(new Set(keys.map(k => k.key)).size, 29);
+  assert.equal(lookupQwertyKey('z', 3)?.note, 'C3');
+  assert.equal(lookupQwertyKey('q', 3)?.note, 'C4');
+  assert.equal(lookupQwertyKey('2', 3)?.note, 'C#4');
+  assert.equal(lookupQwertyKey('t', 3)?.note, 'G4');
+  assert.equal(lookupQwertyKey('p', 3)?.note, 'E5');
+  assert.equal(keycapForMidi(60, 3), 'Q');
+  assert.equal(keycapForMidi(67, 3), 'T');
+  assert.equal(keycapForMidi(48, 3), 'Z');
+  // Shifting base octave to 2 starts at C2.
+  assert.equal(lookupQwertyKey('z', 2)?.note, 'C2');
+  assert.equal(pickBestBaseOctave([60, 62, 64, 67, 72]), 3);
+  assert.equal(pickBestBaseOctave([72, 74, 76, 84]), 4);
 });
